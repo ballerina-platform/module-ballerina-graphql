@@ -107,7 +107,7 @@ public class Field {
     # Returns the names of the subfields of this field as a string array.
     # + return - The names of the subfields of this field
     public isolated function getSubfieldNames() returns string[] {
-        return self.getFieldNames(self.internalNode);
+        return self.getFieldNames(self.internalNode, getOfType(self.fieldType));
     }
 
     # Returns the type of the field.
@@ -152,42 +152,46 @@ public class Field {
 
     isolated function getFieldObjects(parser:SelectionNode selectionNode, __Type 'type) returns Field[] {
         __Type parentType = getOfType('type);
-        __Field[]? typeFields = parentType.fields;
-        if typeFields is () {
-            return [];
-        }
         string[] currentPath = self.path.'map((item) => item is int ? "@" : item);
         string[] currentCachePath = self.cachePath.'map((item) => item is int ? "@" : item);
         string[] unwrappedPath = getUnwrappedPath('type);
 
-        parser:FieldNode[] nodes = [];
-        map<int> aliasIndexes = {};
-        self.collectFieldNodes(selectionNode, nodes, aliasIndexes, typeFields.'map(typeField => typeField.name));
-
         Field[] result = [];
-        foreach parser:FieldNode selection in nodes {
-            foreach __Field 'field in typeFields {
-                if 'field.name == selection.getName() {
-                    result.push(new Field(selection, 'field.'type, parentType, (), [
-                            ...currentPath,
-                            ...unwrappedPath,
-                            'field.name
-                        ], self.operationType.clone(), self.resourcePath.clone(),
-                        cacheConfig = self.cacheConfig, parentArgHashes = self.parentArgHashes,
-                        cachePath = [...currentCachePath, ...unwrappedPath, 'field.name].cloneReadOnly()
-                    ));
-                    break;
-                }
+        foreach parser:FieldNode selection in self.getSelectedFieldNodes(selectionNode, parentType) {
+            [__Field, __Type]? declaration = findFieldDeclaration(parentType, selection.getName());
+            if declaration is () {
+                continue;
             }
+            [__Field, __Type] [declaredField, declaringType] = declaration;
+            result.push(new Field(selection, declaredField.'type, declaringType, (), [
+                    ...currentPath,
+                    ...unwrappedPath,
+                    declaredField.name
+                ], self.operationType.clone(), self.resourcePath.clone(),
+                cacheConfig = self.cacheConfig, parentArgHashes = self.parentArgHashes,
+                cachePath = [...currentCachePath, ...unwrappedPath, declaredField.name].cloneReadOnly()
+            ));
         }
         return result;
     }
 
-    isolated function collectFieldNodes(parser:SelectionNode selectionNode, parser:FieldNode[] result,
-            map<int> aliasIndexes, string[]? allowedNames = ()) {
+    isolated function getFieldNames(parser:SelectionNode selectionNode, __Type parentType) returns string[] {
+        return self.getSelectedFieldNodes(selectionNode, parentType).'map(node => node.getName());
+    }
+
+    isolated function getSelectedFieldNodes(parser:SelectionNode selectionNode, __Type parentType)
+            returns parser:FieldNode[] {
+        parser:FieldNode[] nodes = [];
+        map<int> aliasIndexes = {};
+        self.collectFieldNodes(selectionNode, parentType, nodes, aliasIndexes);
+        return nodes;
+    }
+
+    isolated function collectFieldNodes(parser:SelectionNode selectionNode, __Type parentType,
+            parser:FieldNode[] result, map<int> aliasIndexes) {
         foreach parser:SelectionNode selection in selectionNode.getSelections() {
             if selection is parser:FieldNode {
-                if allowedNames is string[] && allowedNames.indexOf(selection.getName()) is () {
+                if findFieldDeclaration(parentType, selection.getName()) is () {
                     continue;
                 }
                 int? index = aliasIndexes[selection.getAlias()];
@@ -199,16 +203,9 @@ public class Field {
                     result.push(selection);
                 }
             } else {
-                self.collectFieldNodes(selection, result, aliasIndexes, allowedNames);
+                self.collectFieldNodes(selection, parentType, result, aliasIndexes);
             }
         }
-    }
-
-    isolated function getFieldNames(parser:SelectionNode selectionNode) returns string[] {
-        parser:FieldNode[] nodes = [];
-        map<int> aliasIndexes = {};
-        self.collectFieldNodes(selectionNode, nodes, aliasIndexes);
-        return nodes.'map(node => node.getName());
     }
 
     isolated function getFieldInterceptors() returns readonly & Interceptor[] {
@@ -297,4 +294,16 @@ public class Field {
     isolated function increaseInterceptorCount() {
         self.nextInterceptor += 1;
     }
+}
+
+isolated function findFieldDeclaration(__Type parentType, string fieldName) returns [__Field, __Type]? {
+    __Type[] candidateTypes = [parentType, ...parentType.possibleTypes ?: []];
+    foreach __Type candidateType in candidateTypes {
+        foreach __Field 'field in candidateType.fields ?: [] {
+            if 'field.name == fieldName {
+                return ['field, candidateType];
+            }
+        }
+    }
+    return;
 }
