@@ -170,3 +170,15 @@ function testGetSubfieldsOfAFieldRepeatedInFragments() returns error? {
     test:assertEquals(missions.getName(), "missions");
     test:assertEquals(missions.getSubfieldNames(), ["id", "designation"]);
 }
+
+@test:Config {
+    groups: ["field", "getSubfields"]
+}
+function testGetSubfieldsWithUnmatchedFirstOccurrenceOfAlias() returns error? {
+    parser:FieldNode[] fields =
+        check getFieldNodesFromDocumentFile("field_object_astronauts_with_unmatched_first_occurrence");
+    Field 'field = getField(fields[0], AstronautNonNullList, AstronautQuery, []);
+    Field[]? subfields = 'field.getSubfields();
+    test:assertFalse(subfields is ());
+    test:assertEquals((<Field[]>subfields).map(subfield => subfield.getName()), ["name"]);
+}

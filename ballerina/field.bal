@@ -162,7 +162,7 @@ public class Field {
 
         parser:FieldNode[] nodes = [];
         map<int> aliasIndexes = {};
-        self.collectFieldNodes(selectionNode, nodes, aliasIndexes);
+        self.collectFieldNodes(selectionNode, nodes, aliasIndexes, typeFields.'map(typeField => typeField.name));
 
         Field[] result = [];
         foreach parser:FieldNode selection in nodes {
@@ -184,9 +184,12 @@ public class Field {
     }
 
     isolated function collectFieldNodes(parser:SelectionNode selectionNode, parser:FieldNode[] result,
-            map<int> aliasIndexes) {
+            map<int> aliasIndexes, string[]? allowedNames = ()) {
         foreach parser:SelectionNode selection in selectionNode.getSelections() {
             if selection is parser:FieldNode {
+                if allowedNames is string[] && allowedNames.indexOf(selection.getName()) is () {
+                    continue;
+                }
                 int? index = aliasIndexes[selection.getAlias()];
                 if index is int {
                     parser:SelectionNode[] selections = [...result[index].getSelections(), ...selection.getSelections()];
@@ -196,7 +199,7 @@ public class Field {
                     result.push(selection);
                 }
             } else {
-                self.collectFieldNodes(selection, result, aliasIndexes);
+                self.collectFieldNodes(selection, result, aliasIndexes, allowedNames);
             }
         }
     }
