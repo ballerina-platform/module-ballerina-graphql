@@ -107,7 +107,7 @@ public class Field {
     # Returns the names of the subfields of this field as a string array.
     # + return - The names of the subfields of this field
     public isolated function getSubfieldNames() returns string[] {
-        return self.getFieldNames(self.internalNode);
+        return self.getFieldNames(self.internalNode, getOfType(self.fieldType));
     }
 
     # Returns the type of the field.
@@ -152,74 +152,58 @@ public class Field {
 
     isolated function getFieldObjects(parser:SelectionNode selectionNode, __Type 'type) returns Field[] {
         __Type parentType = getOfType('type);
-        __Field[]? typeFields = parentType.fields;
-        if typeFields is () {
-            return [];
-        }
         string[] currentPath = self.path.'map((item) => item is int ? "@" : item);
         string[] currentCachePath = self.cachePath.'map((item) => item is int ? "@" : item);
         string[] unwrappedPath = getUnwrappedPath('type);
 
         Field[] result = [];
-        map<()> visitedAliases = {};
-        self.collectFieldObjects(selectionNode, parentType, typeFields, currentPath, currentCachePath, unwrappedPath,
-                result, visitedAliases);
-        return result;
-    }
-
-    // Collects the fields selected at the level of the given selection node, including the fields of the fragments
-    // (named, inline and nested) selected at that level. A field selected more than once (same response key) is
-    // collected only once.
-    isolated function collectFieldObjects(parser:SelectionNode selectionNode, __Type parentType,
-            __Field[] typeFields, string[] currentPath, string[] currentCachePath, string[] unwrappedPath,
-            Field[] result, map<()> visitedAliases) {
-        foreach parser:SelectionNode selection in selectionNode.getSelections() {
-            if selection is parser:FieldNode {
-                if visitedAliases.hasKey(selection.getAlias()) {
-                    continue;
-                }
-                foreach __Field 'field in typeFields {
-                    if 'field.name == selection.getName() {
-                        visitedAliases[selection.getAlias()] = ();
-                        result.push(new Field(selection, 'field.'type, parentType, (), [
-                                ...currentPath,
-                                ...unwrappedPath,
-                                'field.name
-                            ], self.operationType.clone(), self.resourcePath.clone(),
-                            cacheConfig = self.cacheConfig, parentArgHashes = self.parentArgHashes,
-                            cachePath = [...currentCachePath, ...unwrappedPath, 'field.name].cloneReadOnly()
-                        ));
-                        break;
-                    }
-                }
-            } else {
-                self.collectFieldObjects(selection, parentType, typeFields, currentPath, currentCachePath,
-                        unwrappedPath, result, visitedAliases);
+        foreach parser:FieldNode selection in self.getSelectedFieldNodes(selectionNode, parentType) {
+            [__Field, __Type]? declaration = findFieldDeclaration(parentType, selection.getName());
+            if declaration is () {
+                continue;
             }
+            [__Field, __Type] [declaredField, declaringType] = declaration;
+            result.push(new Field(selection, declaredField.'type, declaringType, (), [
+                    ...currentPath,
+                    ...unwrappedPath,
+                    declaredField.name
+                ], self.operationType.clone(), self.resourcePath.clone(),
+                cacheConfig = self.cacheConfig, parentArgHashes = self.parentArgHashes,
+                cachePath = [...currentCachePath, ...unwrappedPath, declaredField.name].cloneReadOnly()
+            ));
         }
-    }
-
-    isolated function getFieldNames(parser:SelectionNode selectionNode) returns string[] {
-        string[] result = [];
-        map<()> visitedAliases = {};
-        self.collectFieldNames(selectionNode, result, visitedAliases);
         return result;
     }
 
-    // Collects the names of the fields selected at the level of the given selection node, including the fields of
-    // the fragments (named, inline and nested) selected at that level. A field selected more than once (same
-    // response key) is collected only once.
-    isolated function collectFieldNames(parser:SelectionNode selectionNode, string[] result,
-            map<()> visitedAliases) {
+    isolated function getFieldNames(parser:SelectionNode selectionNode, __Type parentType) returns string[] {
+        return self.getSelectedFieldNodes(selectionNode, parentType).'map(node => node.getName());
+    }
+
+    isolated function getSelectedFieldNodes(parser:SelectionNode selectionNode, __Type parentType)
+            returns parser:FieldNode[] {
+        parser:FieldNode[] nodes = [];
+        map<int> aliasIndexes = {};
+        self.collectFieldNodes(selectionNode, parentType, nodes, aliasIndexes);
+        return nodes;
+    }
+
+    isolated function collectFieldNodes(parser:SelectionNode selectionNode, __Type parentType,
+            parser:FieldNode[] result, map<int> aliasIndexes) {
         foreach parser:SelectionNode selection in selectionNode.getSelections() {
             if selection is parser:FieldNode {
-                if visitedAliases.hasKey(selection.getAlias()) {
+                if findFieldDeclaration(parentType, selection.getName()) is () {
                     continue;
                 }
-                visitedAliases[selection.getAlias()] = ();
-                result.push(selection.getName());
+                int? index = aliasIndexes[selection.getAlias()];
+                if index is int {
+                    parser:SelectionNode[] selections = [...result[index].getSelections(), ...selection.getSelections()];
+                    result[index] = result[index].modifyWithSelections(selections);
+                } else {
+                    aliasIndexes[selection.getAlias()] = result.length();
+                    result.push(selection);
+                }
             } else {
-                self.collectFieldNames(selection, result, visitedAliases);
+                self.collectFieldNodes(selection, parentType, result, aliasIndexes);
             }
         }
     }
@@ -310,4 +294,16 @@ public class Field {
     isolated function increaseInterceptorCount() {
         self.nextInterceptor += 1;
     }
+}
+
+isolated function findFieldDeclaration(__Type parentType, string fieldName) returns [__Field, __Type]? {
+    __Type[] candidateTypes = [parentType, ...parentType.possibleTypes ?: []];
+    foreach __Type candidateType in candidateTypes {
+        foreach __Field 'field in candidateType.fields ?: [] {
+            if 'field.name == fieldName {
+                return ['field, candidateType];
+            }
+        }
+    }
+    return;
 }

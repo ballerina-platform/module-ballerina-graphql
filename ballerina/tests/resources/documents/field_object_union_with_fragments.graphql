@@ -1,0 +1,10 @@
+query {
+  result {
+    ... on Astronaut {
+      name
+    }
+    ... on Mission {
+      designation
+    }
+  }
+}
