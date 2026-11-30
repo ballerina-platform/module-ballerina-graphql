@@ -178,8 +178,17 @@ function testGetSubfieldsWithUnmatchedFirstOccurrenceOfAlias() returns error? {
     parser:FieldNode[] fields =
         check getFieldNodesFromDocumentFile("field_object_astronauts_with_unmatched_first_occurrence");
     Field 'field = getField(fields[0], AstronautNonNullList, AstronautQuery, []);
-    test:assertEquals('field.getSubfieldNames(), ["name"]);
     Field[]? subfields = 'field.getSubfields();
     test:assertFalse(subfields is ());
     test:assertEquals((<Field[]>subfields).map(subfield => subfield.getName()), ["name"]);
+}
+
+@test:Config {
+    groups: ["field", "getSubfields"]
+}
+function testGetSubfieldNamesWithFieldsOfOtherTypesInFragments() returns error? {
+    parser:FieldNode[] fields =
+        check getFieldNodesFromDocumentFile("field_object_astronauts_with_unmatched_first_occurrence");
+    Field 'field = getField(fields[0], AstronautNonNullList, AstronautQuery, []);
+    test:assertEquals('field.getSubfieldNames(), ["homePlanet"]);
 }
