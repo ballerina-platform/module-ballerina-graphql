@@ -1,0 +1,10 @@
+query {
+  astronauts {
+    ... on Astronaut {
+      label: homePlanet
+    }
+    ... on Astronaut {
+      label: name
+    }
+  }
+}
