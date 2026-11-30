@@ -107,7 +107,11 @@ public class Field {
     # Returns the names of the subfields of this field as a string array.
     # + return - The names of the subfields of this field
     public isolated function getSubfieldNames() returns string[] {
-        return self.getFieldNames(self.internalNode);
+        __Field[]? typeFields = getOfType(self.fieldType).fields;
+        if typeFields is () {
+            return [];
+        }
+        return self.getFieldNames(self.internalNode, typeFields.'map(typeField => typeField.name));
     }
 
     # Returns the type of the field.
@@ -184,10 +188,10 @@ public class Field {
     }
 
     isolated function collectFieldNodes(parser:SelectionNode selectionNode, parser:FieldNode[] result,
-            map<int> aliasIndexes, string[]? allowedNames = ()) {
+            map<int> aliasIndexes, string[] allowedNames) {
         foreach parser:SelectionNode selection in selectionNode.getSelections() {
             if selection is parser:FieldNode {
-                if allowedNames is string[] && allowedNames.indexOf(selection.getName()) is () {
+                if allowedNames.indexOf(selection.getName()) is () {
                     continue;
                 }
                 int? index = aliasIndexes[selection.getAlias()];
@@ -204,10 +208,10 @@ public class Field {
         }
     }
 
-    isolated function getFieldNames(parser:SelectionNode selectionNode) returns string[] {
+    isolated function getFieldNames(parser:SelectionNode selectionNode, string[] allowedNames) returns string[] {
         parser:FieldNode[] nodes = [];
         map<int> aliasIndexes = {};
-        self.collectFieldNodes(selectionNode, nodes, aliasIndexes);
+        self.collectFieldNodes(selectionNode, nodes, aliasIndexes, allowedNames);
         return nodes.'map(node => node.getName());
     }
 
