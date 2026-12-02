@@ -206,3 +206,22 @@ isolated function getFieldComplexity(Engine engine, string coordinate) returns i
 isolated function analyzeServices(Service[] services) = @java:Method {
     'class: "io.ballerina.stdlib.graphql.runtime.engine.EngineUtils"
 } external;
+
+isolated function getObjectFields(readonly & __Schema schema) returns readonly & map<map<__Field>> {
+    map<map<__Field>> objectFields = {};
+    foreach __Type 'type in schema.types {
+        string? typeName = 'type.name;
+        __Field[]? fields = 'type.fields;
+        if 'type.kind != OBJECT || typeName is () || fields is () {
+            continue;
+        }
+        map<__Field> fieldsByName = {};
+        foreach __Field 'field in fields {
+            if !fieldsByName.hasKey('field.name) {
+                fieldsByName['field.name] = 'field;
+            }
+        }
+        objectFields[typeName] = fieldsByName;
+    }
+    return objectFields.cloneReadOnly();
+}
