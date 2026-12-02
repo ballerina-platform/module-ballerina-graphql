@@ -85,7 +85,7 @@ isolated class ResponseGenerator {
         } else if parentValue is service object {} {
             readonly & (string|int)[] clonedPath = [...self.path, ...path, fieldNode.getAlias()];
             __Type parentType = self.fieldType;
-            __Type fieldType = getFieldTypeFromParentType(parentType, self.engine.getSchema().types, fieldNode);
+            __Type fieldType = self.engine.getFieldType(parentType, fieldNode);
             readonly & (string|int)[] clonedCachePath = [...self.cachePath, ...path, fieldNode.getName()];
             Field 'field = new (fieldNode, fieldType, parentType, parentValue, clonedPath,
                 cacheConfig = self.cacheConfig, parentArgHashes = self.parentArgHashes,
@@ -176,7 +176,7 @@ returns anydata {
         }
         any fieldValue = parentValue.hasKey(fieldNode.getName()) ? parentValue.get(fieldNode.getName()) : ();
         __Type parentType = self.fieldType;
-        __Type fieldType = getFieldTypeFromParentType(parentType, self.engine.getSchema().types, fieldNode);
+        __Type fieldType = self.engine.getFieldType(parentType, fieldNode);
         boolean isAlreadyCached = isRecordWithNoOptionalFields(parentValue);
         readonly & (string|int)[] clonedPath = [...self.path, ...path, fieldNode.getAlias()];
         readonly & (string|int)[] clonedCachePath = [...self.cachePath, ...path, fieldNode.getName()];
