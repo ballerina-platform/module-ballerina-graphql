@@ -133,9 +133,14 @@ returns string|error = @java:Method {
 } external;
 
 isolated function getDefaultPrefetchMethodName(string fieldName) returns string {
-    return re `^[a-z]`.replace(fieldName, isolated function(regexp:Groups groups) returns string {
-        return string `${DEFAULT_PREFETCH_METHOD_NAME_PREFIX}${groups[0].substring().toUpperAscii()}`;
-    });
+    if fieldName.length() == 0 {
+        return fieldName;
+    }
+    int first = fieldName.getCodePoint(0);
+    if first < "a".getCodePoint(0) || first > "z".getCodePoint(0) {
+        return fieldName;
+    }
+    return DEFAULT_PREFETCH_METHOD_NAME_PREFIX + fieldName.substring(0, 1).toUpperAscii() + fieldName.substring(1);
 }
 
 isolated function initCacheTable(ServerCacheConfig? operationCacheConfig, ServerCacheConfig? fieldCacheConfig)
