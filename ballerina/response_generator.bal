@@ -31,11 +31,11 @@ isolated class ResponseGenerator {
 
     isolated function init(Engine engine, Context context, __Type fieldType, readonly & (string|int)[] path = [],
             ServerCacheConfig? cacheConfig = (), readonly & string[] parentArgHashes = [],
-            (readonly & (string|int)[])? cachePath = ()) {
+            readonly & (string|int)[] cachePath = path) {
         self.engine = engine;
         self.context = context;
         self.path = path;
-        self.cachePath = cachePath ?: path;
+        self.cachePath = cachePath;
         self.fieldType = fieldType.cloneReadOnly();
         self.cacheConfig = cacheConfig;
         self.parentArgHashes = parentArgHashes;

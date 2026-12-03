@@ -59,5 +59,5 @@ isolated function getFieldNodesFromDocumentFile(string fileName) returns parser:
 
 isolated function getField(parser:FieldNode fieldNode, __Type fieldType, __Type parentType, readonly & string[] path,
         ServerCacheConfig? cacheConfig = (), (readonly & string[])? cachePath = ()) returns Field {
-    return new (fieldNode, fieldType, parentType, path = path, cacheConfig = cacheConfig, cachePath = cachePath);
+    return new (fieldNode, fieldType, parentType, path = path, cacheConfig = cacheConfig, cachePath = cachePath ?: path);
 }

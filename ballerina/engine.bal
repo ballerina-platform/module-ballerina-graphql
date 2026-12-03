@@ -70,16 +70,15 @@ isolated class Engine {
     }
 
     isolated function getFieldType(__Type parentType, parser:FieldNode fieldNode) returns __Type {
+        // Only the list and non-null types wrap another type, and only object types are in the map.
         __Type objectType = parentType;
-        while objectType.kind == NON_NULL || objectType.kind == LIST {
-            __Type? ofType = objectType.ofType;
-            if ofType is () {
-                break;
-            }
+        __Type? ofType = objectType.ofType;
+        while ofType is __Type {
             objectType = ofType;
+            ofType = objectType.ofType;
         }
         string? typeName = objectType.name;
-        if objectType.kind == OBJECT && typeName is string {
+        if typeName is string {
             map<__Field>? fields = self.objectFields[typeName];
             __Field? 'field = fields is () ? () : fields[fieldNode.getName()];
             if 'field is __Field {
@@ -186,7 +185,7 @@ isolated class Engine {
         ExecutorVisitor executor = new (self, self.schema, context, result);
         modifiedOperationNode.accept(executor);
         OutputObject outputObject = executor.getOutput();
-        ResponseFormatter responseFormatter = new (self.schema);
+        ResponseFormatter responseFormatter = new (self.schema, self.objectFields);
         return responseFormatter.getCoercedOutputObject(outputObject, modifiedOperationNode);
     }
 
@@ -347,11 +346,13 @@ isolated class Engine {
                 string prefetchMethodName = getPrefetchMethodName(serviceObject, 'field)
                     ?: getDefaultPrefetchMethodName(fieldNode.getName());
                 if self.hasPrefetchMethod(serviceObject, prefetchMethodName) {
-                    addTracingInfomation({
-                        context,
-                        serviceName: prefetchMethodName,
-                        operationType: 'field.getOperationType()
-                    });
+                    if tracingEnabled {
+                        addTracingInfomation({
+                            context,
+                            serviceName: prefetchMethodName,
+                            operationType: 'field.getOperationType()
+                        });
+                    }
                     anydata result = self.getResultFromPrefetchMethodExecution(context, 'field, serviceObject, prefetchMethodName);
                     stopTracing(context);
                     return result;
@@ -364,17 +365,19 @@ isolated class Engine {
         readonly & string[] childArgHashes = (self.cache is cache:Cache) ?
             [...'field.getParentArgHashes(), generateArgHash('field.getInternalNode().getArguments())] :
             'field.getParentArgHashes();
-        ResponseGenerator responseGenerator = new (self, context, fieldType, 'field.getPath().clone(),
-            'field.getCacheConfig(), childArgHashes, 'field.getCachePath().clone()
+        ResponseGenerator responseGenerator = new (self, context, fieldType, 'field.getPath(),
+            'field.getCacheConfig(), childArgHashes, 'field.getCachePath()
         );
         do {
             if interceptor is readonly & Interceptor {
                 string interceptorName = self.getInterceptorName(interceptor);
-                addTracingInfomation({
-                    context,
-                    serviceName: interceptorName,
-                    operationType: 'field.getOperationType()
-                });
+                if tracingEnabled {
+                    addTracingInfomation({
+                        context,
+                        serviceName: interceptorName,
+                        operationType: 'field.getOperationType()
+                    });
+                }
                 any|error result = self.executeInterceptor(interceptor, 'field, context);
                 anydata response = check validateInterceptorReturnValue(fieldType, result, interceptorName);
                 stopTracing(context);
@@ -384,7 +387,9 @@ isolated class Engine {
             parser:RootOperationType operationType = 'field.getOperationType();
             if 'field.isCacheEnabled() && 'field.getOperationType() == parser:OPERATION_QUERY {
                 string cacheName = string `${'field.getName()}.cache`;
-                addTracingInfomation({context, serviceName: cacheName, operationType});
+                if tracingEnabled {
+                    addTracingInfomation({context, serviceName: cacheName, operationType});
+                }
                 addFieldMetric('field);
                 string cacheKey = 'field.getCacheKey();
                 any|error cachedValue = self.getFromCache(cacheKey);
@@ -399,11 +404,13 @@ isolated class Engine {
                     }
                 }
             } else {
-                addTracingInfomation({
-                    context,
-                    serviceName: 'field.getName(),
-                    operationType
-                });
+                if tracingEnabled {
+                    addTracingInfomation({
+                        context,
+                        serviceName: 'field.getName(),
+                        operationType
+                    });
+                }
                 addFieldMetric('field);
                 fieldValue = check self.getFieldValue(context, 'field, responseGenerator);
             }
