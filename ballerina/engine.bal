@@ -32,6 +32,7 @@ isolated class Engine {
     private final readonly & QueryComplexityConfig? queryComplexityConfig;
     private final readonly & boolean isDocumentCachingEnabled;
     private final cache:Cache? documentCache;
+    private final readonly & map<map<__Field>> objectFields;
 
     isolated function init(string schemaString, int? maxQueryDepth, Service s,
             readonly & (readonly & Interceptor)[] interceptors, boolean introspection,
@@ -52,6 +53,7 @@ isolated class Engine {
         }
         self.maxQueryDepth = maxQueryDepth;
         self.schema = check createSchema(schemaString);
+        self.objectFields = getObjectFields(self.schema);
         self.interceptors = interceptors;
         self.isIntrospectionEnabled = introspection;
         self.isValidationEnabled = validation;
@@ -65,6 +67,26 @@ isolated class Engine {
 
     isolated function getSchema() returns readonly & __Schema {
         return self.schema;
+    }
+
+    isolated function getFieldType(__Type parentType, parser:FieldNode fieldNode) returns __Type {
+        __Type objectType = parentType;
+        while objectType.kind == NON_NULL || objectType.kind == LIST {
+            __Type? ofType = objectType.ofType;
+            if ofType is () {
+                break;
+            }
+            objectType = ofType;
+        }
+        string? typeName = objectType.name;
+        if objectType.kind == OBJECT && typeName is string {
+            map<__Field>? fields = self.objectFields[typeName];
+            __Field? 'field = fields is () ? () : fields[fieldNode.getName()];
+            if 'field is __Field {
+                return 'field.'type;
+            }
+        }
+        return getFieldTypeFromParentType(parentType, self.schema.types, fieldNode);
     }
 
     isolated function getInterceptors() returns (readonly & Interceptor)[] {
@@ -459,7 +481,7 @@ isolated class Engine {
         string[] resourcePath = 'field.getResourcePath();
         readonly & (string|int)[] path = [...'field.getPath(), fieldNode.getName()];
         __Type parentType = 'field.getFieldType();
-        __Type fieldType = getFieldTypeFromParentType(parentType, self.schema.types, fieldNode);
+        __Type fieldType = self.getFieldType(parentType, fieldNode);
         readonly & (string|int)[] cachePath = [...'field.getCachePath(), fieldNode.getName()];
         Field selectionField = new (fieldNode, fieldType, parentType, 'field.getServiceObject(), path = path,
             resourcePath = resourcePath, cachePath = cachePath
