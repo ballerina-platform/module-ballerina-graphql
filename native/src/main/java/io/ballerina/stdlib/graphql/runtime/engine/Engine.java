@@ -46,10 +46,13 @@ import java.io.IOException;
 import java.io.ObjectInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import static io.ballerina.runtime.observability.ObservabilityConstants.KEY_OBSERVER_CONTEXT;
 import static io.ballerina.stdlib.graphql.commons.utils.TypeUtils.removeEscapeCharacter;
@@ -62,7 +65,6 @@ import static io.ballerina.stdlib.graphql.runtime.engine.EngineUtils.OPERATION_Q
 import static io.ballerina.stdlib.graphql.runtime.engine.EngineUtils.OPERATION_SUBSCRIPTION;
 import static io.ballerina.stdlib.graphql.runtime.engine.EngineUtils.RESOURCE_CONFIG;
 import static io.ballerina.stdlib.graphql.runtime.engine.EngineUtils.SUBSCRIBE_ACCESSOR;
-import static io.ballerina.stdlib.graphql.runtime.engine.EngineUtils.isPathsMatching;
 import static io.ballerina.stdlib.graphql.runtime.utils.ModuleUtils.getModule;
 import static io.ballerina.stdlib.graphql.runtime.utils.Utils.ERROR_TYPE;
 import static io.ballerina.stdlib.graphql.runtime.utils.Utils.INTERNAL_NODE;
@@ -74,6 +76,9 @@ import static io.ballerina.stdlib.graphql.runtime.utils.Utils.handleFailureAndEx
  */
 public class Engine {
     public static final String RESOURCE_MAP = "graphql.resourceMap";
+    private static final String PATH_SEPARATOR = "/";
+    private static final Map<TypeKey, ServiceMethods> SERVICE_METHODS = new ConcurrentHashMap<>();
+    private static volatile BString resourceConfigIdentifier;
 
     private Engine() {
     }
@@ -198,12 +203,67 @@ public class Engine {
     }
 
     private static ResourceMethodType getResourceMethod(ServiceType serviceType, List<String> path, String accessor) {
-        for (ResourceMethodType resourceMethod : serviceType.getResourceMethods()) {
-            if (accessor.equals(resourceMethod.getAccessor()) && isPathsMatching(resourceMethod, path)) {
-                return resourceMethod;
+        Map<String, ResourceMethodType> resourceMethods = getServiceMethods(serviceType).resourceMethods.get(accessor);
+        if (resourceMethods == null) {
+            return null;
+        }
+        return resourceMethods.get(path.size() == 1 ? path.get(0) : String.join(PATH_SEPARATOR, path));
+    }
+
+    private static ServiceMethods getServiceMethods(ServiceType serviceType) {
+        return SERVICE_METHODS.computeIfAbsent(new TypeKey(serviceType), key -> new ServiceMethods(serviceType));
+    }
+
+    private static BString getResourceConfigIdentifier() {
+        BString identifier = resourceConfigIdentifier;
+        if (identifier == null) {
+            identifier = StringUtils.fromString(getModule().toString() + COLON + RESOURCE_CONFIG);
+            resourceConfigIdentifier = identifier;
+        }
+        return identifier;
+    }
+
+    /**
+     * The key of a service type in the cache of its methods. Two keys are equal when they hold the same type
+     * instance.
+     *
+     * @param type the service type
+     */
+    private record TypeKey(ServiceType type) {
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof TypeKey key && key.type == type;
+        }
+
+        @Override
+        public int hashCode() {
+            return System.identityHashCode(type);
+        }
+    }
+
+    /**
+     * The methods of a service type: the resource methods by accessor and resource path, and the names of all
+     * methods. The methods of a type do not change, so they are read once.
+     */
+    private static final class ServiceMethods {
+        private final Map<String, Map<String, ResourceMethodType>> resourceMethods = new HashMap<>();
+        private final Set<String> methodNames = new HashSet<>();
+
+        private ServiceMethods(ServiceType serviceType) {
+            for (ResourceMethodType resourceMethod : serviceType.getResourceMethods()) {
+                String[] resourcePath = resourceMethod.getResourcePath();
+                String[] path = new String[resourcePath.length];
+                for (int i = 0; i < resourcePath.length; i++) {
+                    path[i] = removeEscapeCharacter(resourcePath[i]);
+                }
+                // The first method of a path is the one that a search through the methods in order finds.
+                resourceMethods.computeIfAbsent(resourceMethod.getAccessor(), accessor -> new HashMap<>())
+                        .putIfAbsent(String.join(PATH_SEPARATOR, path), resourceMethod);
+            }
+            for (MethodType method : serviceType.getMethods()) {
+                methodNames.add(method.getName());
             }
         }
-        return null;
     }
 
     private static List<String> getPathList(BArray pathArray) {
@@ -262,16 +322,14 @@ public class Engine {
             methodType = getRemoteMethod(serviceType, String.valueOf(methodName));
         }
         if (methodType != null) {
-            BString identifier = StringUtils.fromString(getModule().toString() + COLON + RESOURCE_CONFIG);
-            return methodType.getAnnotation(identifier);
+            return methodType.getAnnotation(getResourceConfigIdentifier());
         }
         return null;
     }
 
     public static boolean hasPrefetchMethod(BObject serviceObject, BString prefetchMethodName) {
         ServiceType serviceType = (ServiceType) serviceObject.getOriginalType();
-        return Arrays.stream(serviceType.getMethods())
-                .anyMatch(methodType -> methodType.getName().equals(prefetchMethodName.getValue()));
+        return getServiceMethods(serviceType).methodNames.contains(prefetchMethodName.getValue());
     }
 
     public static void executePrefetchMethod(Environment environment, BObject context, BObject service,

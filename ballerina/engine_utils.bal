@@ -133,9 +133,14 @@ returns string|error = @java:Method {
 } external;
 
 isolated function getDefaultPrefetchMethodName(string fieldName) returns string {
-    return re `^[a-z]`.replace(fieldName, isolated function(regexp:Groups groups) returns string {
-        return string `${DEFAULT_PREFETCH_METHOD_NAME_PREFIX}${groups[0].substring().toUpperAscii()}`;
-    });
+    if fieldName.length() == 0 {
+        return fieldName;
+    }
+    int first = fieldName.getCodePoint(0);
+    if first < "a".getCodePoint(0) || first > "z".getCodePoint(0) {
+        return fieldName;
+    }
+    return DEFAULT_PREFETCH_METHOD_NAME_PREFIX + fieldName.substring(0, 1).toUpperAscii() + fieldName.substring(1);
 }
 
 isolated function initCacheTable(ServerCacheConfig? operationCacheConfig, ServerCacheConfig? fieldCacheConfig)
@@ -201,3 +206,22 @@ isolated function getFieldComplexity(Engine engine, string coordinate) returns i
 isolated function analyzeServices(Service[] services) = @java:Method {
     'class: "io.ballerina.stdlib.graphql.runtime.engine.EngineUtils"
 } external;
+
+isolated function getObjectFields(readonly & __Schema schema) returns readonly & map<map<__Field>> {
+    map<map<__Field>> objectFields = {};
+    foreach __Type 'type in schema.types {
+        string? typeName = 'type.name;
+        __Field[]? fields = 'type.fields;
+        if 'type.kind != OBJECT || typeName is () || fields is () {
+            continue;
+        }
+        map<__Field> fieldsByName = {};
+        foreach __Field 'field in fields {
+            if !fieldsByName.hasKey('field.name) {
+                fieldsByName['field.name] = 'field;
+            }
+        }
+        objectFields[typeName] = fieldsByName;
+    }
+    return objectFields.cloneReadOnly();
+}
