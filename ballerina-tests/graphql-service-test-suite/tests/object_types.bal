@@ -331,3 +331,52 @@ public isolated service class BankAccount {
         return error graphql:ServiceError(message, message = message, extensions = {code: "UNAVAILABLE", retryable: true});
     }
 }
+
+public isolated service class InlineAuthor {
+    private final int id;
+    private final string name;
+
+    isolated function init(int id, string name) {
+        self.id = id;
+        self.name = name;
+    }
+
+    @graphql:ResourceConfig {inline: true}
+    isolated resource function get id() returns int => self.id;
+
+    @graphql:ResourceConfig {inline: true}
+    isolated resource function get name() returns string => self.name;
+}
+
+public isolated service class InlineBook {
+    private final int id;
+    private final string title;
+
+    isolated function init(int id, string title) {
+        self.id = id;
+        self.title = title;
+    }
+
+    @graphql:ResourceConfig {inline: true}
+    isolated resource function get id() returns int => self.id;
+
+    @graphql:ResourceConfig {inline: true}
+    isolated resource function get title() returns string => self.title;
+
+    isolated resource function get pages() returns int => self.id * 100;
+
+    @graphql:ResourceConfig {inline: true}
+    isolated resource function get day() returns Weekday => MONDAY;
+
+    @graphql:ResourceConfig {inline: true}
+    isolated resource function get tags() returns string[] => ["fiction", "classic"];
+
+    @graphql:ResourceConfig {inline: true}
+    isolated resource function get author() returns InlineAuthor => new (self.id, string `Author ${self.id}`);
+
+    @graphql:ResourceConfig {inline: true}
+    isolated resource function get price() returns decimal?|error => error("Price is not available");
+
+    @graphql:ResourceConfig {inline: true}
+    isolated resource function get excerpt(int length) returns string => self.title.substring(0, length);
+}

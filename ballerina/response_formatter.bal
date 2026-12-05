@@ -20,10 +20,12 @@ import graphql.parser;
 
 class ResponseFormatter {
     private final readonly & __Schema schema;
+    private final readonly & map<map<__Field>> objectFields;
     private OutputObject coercedOutputObject;
 
-    isolated function init(readonly & __Schema schema) {
+    isolated function init(readonly & __Schema schema, readonly & map<map<__Field>> objectFields) {
         self.schema = schema;
+        self.objectFields = objectFields;
         self.coercedOutputObject = {};
     }
 
@@ -166,6 +168,15 @@ class ResponseFormatter {
     }
 
     isolated function getField(__Type parentType, string fieldName, string? onType) returns __Field {
+        // The map holds the declared fields of the object types, so the introspection fields are not in it.
+        string? typeName = parentType.name;
+        if typeName is string {
+            map<__Field>? fields = self.objectFields[typeName];
+            __Field? objectField = fields is () ? () : fields[fieldName];
+            if objectField is __Field {
+                return objectField;
+            }
+        }
         if fieldName == SCHEMA_FIELD {
             __Type fieldType = <__Type>getTypeFromTypeArray(self.schema.types, SCHEMA_TYPE_NAME);
             return createField(SCHEMA_FIELD, fieldType);
