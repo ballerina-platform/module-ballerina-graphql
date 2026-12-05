@@ -243,6 +243,16 @@ returns anydata {
         readonly & (string|int)[] clonedPath = [...path];
         foreach parser:SelectionNode selection in parentNode.getSelections() {
             if selection is parser:FieldNode {
+                int inlineMode = self.engine.getInlineMode(serviceObject, selection.getName());
+                if inlineMode != NOT_INLINE {
+                    anydata fieldValue = inlineMode == INLINE_DIRECT && self.canResolveDirectly()
+                        ? self.resolveDirectly(serviceObject, selection, clonedPath)
+                        : self.getResultFromObject(serviceObject, selection, clonedPath);
+                    result[selection.getAlias()] = fieldValue is ErrorDetail ? () : fieldValue;
+                    continue;
+                }
+                // The entry is added here so that the result keeps the order of the selections.
+                result[selection.getAlias()] = ();
                 future<anydata> 'future = start self.getResultFromObject(serviceObject, selection, clonedPath);
                 selectionFutures.push([selection, 'future]);
             } else if selection is parser:FragmentNode {
@@ -268,6 +278,33 @@ returns anydata {
         return result;
     }
 
+    // An inline resolver without arguments, interceptors, cache or prefetch method is called without a field object
+    // when no engine-level interceptor, cache, tracing or field metric would need one.
+    isolated function canResolveDirectly() returns boolean {
+        return self.cacheConfig is () && !tracingEnabled && !metricsEnabled
+            && self.engine.getInterceptors().length() == 0;
+    }
+
+    isolated function resolveDirectly(isolated service object {} serviceObject, parser:FieldNode fieldNode,
+            readonly & (string|int)[] path) returns anydata {
+        if fieldNode.getName() == TYPE_NAME_FIELD {
+            return getTypeNameFromValue(serviceObject);
+        }
+        any|error fieldValue = self.engine.executeInlineResolver(serviceObject, fieldNode.getName());
+        if fieldValue is Scalar || fieldValue is Scalar[] {
+            return fieldValue;
+        }
+        if fieldValue is error {
+            return self.addError(fieldValue, fieldNode, [...path, fieldNode.getAlias()]);
+        }
+        __Type fieldType = self.engine.getFieldType(self.fieldType, fieldNode);
+        ResponseGenerator responseGenerator = new (self.engine, self.context, fieldType,
+            [...self.path, ...path, fieldNode.getAlias()], parentArgHashes = self.parentArgHashes,
+            cachePath = [...self.cachePath, ...path, fieldNode.getName()]
+        );
+        return responseGenerator.getResult(fieldValue, fieldNode);
+    }
+
     isolated function getResultForFragmentFromServiceParallely(isolated service object {} parentValue,
             parser:FragmentNode parentNode, Data result, (string|int)[] path = []) {
         string typeName = getTypeNameFromValue(parentValue);
@@ -278,6 +315,16 @@ returns anydata {
         readonly & (string|int)[] clonedPath = [...path];
         foreach parser:SelectionNode selection in parentNode.getSelections() {
             if selection is parser:FieldNode {
+                int inlineMode = self.engine.getInlineMode(parentValue, selection.getName());
+                if inlineMode != NOT_INLINE {
+                    anydata fieldValue = inlineMode == INLINE_DIRECT && self.canResolveDirectly()
+                        ? self.resolveDirectly(parentValue, selection, clonedPath)
+                        : self.getResultFromObject(parentValue, selection, clonedPath);
+                    result[selection.getAlias()] = fieldValue is ErrorDetail ? () : fieldValue;
+                    continue;
+                }
+                // The entry is added here so that the result keeps the order of the selections.
+                result[selection.getAlias()] = ();
                 future<anydata> 'future = start self.getResultFromObject(parentValue, selection, clonedPath);
                 selections.push([selection, 'future]);
             } else if selection is parser:FragmentNode {

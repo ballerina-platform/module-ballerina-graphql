@@ -1619,3 +1619,9 @@ service /no_document_cache on basicListener {
 
     isolated resource function get describe(CachedBookInput book) returns string => string `${book.id}: ${book.title}`;
 }
+
+service /inline_resolvers on basicListener {
+    isolated resource function get books() returns InlineBook[] => [new (1, "Dune"), new (2, "Emma")];
+
+    isolated resource function get book() returns InlineBook => new (1, "Dune");
+}

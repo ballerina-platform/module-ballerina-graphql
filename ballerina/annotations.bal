@@ -60,6 +60,9 @@ public type GraphqlResourceConfig record {|
     ServerCacheConfig cacheConfig?;
     # The complexity value of the field
     int complexity?;
+    # Runs the resolver in the strand that resolves its parent, not in a new one. Use it for a resolver that returns
+    # a value it already holds, without I/O
+    boolean inline = false;
 |};
 
 # The annotation to configure a GraphQL resolver.
