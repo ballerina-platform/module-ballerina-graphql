@@ -576,6 +576,15 @@ isolated class Engine {
         'class: "io.ballerina.stdlib.graphql.runtime.engine.Engine"
     } external;
 
+    isolated function getInlineMode(service object {} serviceObject, string fieldName) returns int = @java:Method {
+        'class: "io.ballerina.stdlib.graphql.runtime.engine.Engine"
+    } external;
+
+    isolated function executeInlineResolver(service object {} serviceObject, string fieldName)
+    returns any|error = @java:Method {
+        'class: "io.ballerina.stdlib.graphql.runtime.engine.Engine"
+    } external;
+
     isolated function executePrefetchMethod(Context context, service object {} serviceObject,
             handle prefetchMethodHandle, Field 'field) = @java:Method {
         'class: "io.ballerina.stdlib.graphql.runtime.engine.Engine"
