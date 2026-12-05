@@ -1570,3 +1570,9 @@ service /subfields on basicListener {
         };
     }
 }
+
+service /inline_resolvers on basicListener {
+    isolated resource function get books() returns InlineBook[] => [new (1, "Dune"), new (2, "Emma")];
+
+    isolated resource function get book() returns InlineBook => new (1, "Dune");
+}
