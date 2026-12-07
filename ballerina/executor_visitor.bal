@@ -150,6 +150,11 @@ isolated class ExecutorVisitor {
                 path.push(selection.getName());
             }
             map<anydata> dataMap = {[OPERATION_TYPE] : operationType, [PATH] : path};
+            if selectionParentNode.getSelections().length() == 1 {
+                // A lone selection has nothing to run alongside. A panic propagates as it does through `wait`.
+                selection.accept(self, dataMap.cloneReadOnly());
+                return;
+            }
             future<()> 'future = start selection.accept(self, dataMap.cloneReadOnly());
             selectionFutures.push([selection, 'future]);
         }

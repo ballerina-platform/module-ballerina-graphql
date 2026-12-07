@@ -79,6 +79,10 @@ isolated class Engine {
         return self.cacheConfig;
     }
 
+    isolated function hasCache() returns boolean {
+        return self.cache is cache:Cache;
+    }
+
     isolated function addToCache(string key, any value, decimal maxAge, boolean alreadyCached = false) returns any|error {
         if alreadyCached {
             return;
@@ -157,9 +161,13 @@ isolated class Engine {
             return getOutputObjectFromErrorDetail(errors);
         }
 
-        OperationNodeModifierVisitor operationNodeModifier = new (modifiedSelections, removedNodes);
-        operationNode.accept(operationNodeModifier);
-        parser:OperationNode modifiedOperationNode = operationNodeModifier.getOperationNode();
+        parser:OperationNode modifiedOperationNode = operationNode;
+        // The modifier rebuilds every node, which is needed only when a node is removed or replaced.
+        if removedNodes.length() > 0 || modifiedSelections.length() > 0 {
+            OperationNodeModifierVisitor operationNodeModifier = new (modifiedSelections, removedNodes);
+            operationNode.accept(operationNodeModifier);
+            modifiedOperationNode = operationNodeModifier.getOperationNode();
+        }
 
         ExecutorVisitor executor = new (self, self.schema, context, result);
         modifiedOperationNode.accept(executor);
