@@ -102,3 +102,24 @@ function testDocumentCacheUtilsWithLineTerminators() returns error? {
     string expectedStandardizedDocument = "query{person{name,age,address{number,street}}}";
     test:assertEquals(standardizeDocument, expectedStandardizedDocument);
 }
+
+@test:Config {
+    groups: ["document_cache"],
+    dataProvider: dataProviderDocumentCacheUtilsWithAdjacentTokens
+}
+function testDocumentCacheUtilsWithAdjacentTokens(string document, string expectedStandardizedDocument) {
+    test:assertEquals(getStandardizeDocument(document), expectedStandardizedDocument);
+}
+
+function dataProviderDocumentCacheUtilsWithAdjacentTokens() returns string[][] {
+    return [
+        ["{ thing { a b c } }", "{thing{a,b,c}}"],
+        ["{ thing { a bc } }", "{thing{a,bc}}"],
+        ["{ books(ids: [1 2]) { id } }", "{books(ids:[1,2]){id}}"],
+        ["{ books(ids: [12]) { id } }", "{books(ids:[12]){id}}"],
+        ["{ # \"x\"\n joined(first: \"p\", second: \"q\") }", "{joined(first:\"p\",second:\"q\")}"],
+        ["{ joined(first: \"x\", second: \"p\") }", "{joined(first:\"x\",second:\"p\")}"],
+        ["{ names(values: [\"\" \"x\" \"\" \"\"]) }", "{names(values:[\"\",\"x\",\"\",\"\"])}"],
+        ["{ names(values: [\"\"\"x\"\"\" \"\"]) }", "{names(values:[\"\"\"x\"\"\",\"\"])}"]
+    ];
+}
