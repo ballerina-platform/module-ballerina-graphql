@@ -26,8 +26,9 @@ isolated function handleGetRequests(Engine engine, Context context, http:Request
     string? query = request.getQueryParamValue(PARAM_QUERY);
     if query is string && query != "" {
         string? operationName = request.getQueryParamValue(PARAM_OPERATION_NAME);
-        json? variables = request.getQueryParamValue(PARAM_VARIABLES);
-        if variables is map<json> || variables == () {
+        string? variablesString = request.getQueryParamValue(PARAM_VARIABLES);
+        json|error variables = variablesString is string ? variablesString.fromJsonString() : ();
+        if variables is map<json> || variables is () {
             return getResponseFromQuery(engine, query, operationName, variables, context);
         } else {
             return createResponse("Invalid format in request parameter: variables", http:STATUS_BAD_REQUEST);
