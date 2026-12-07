@@ -331,3 +331,23 @@ public isolated service class BankAccount {
         return error graphql:ServiceError(message, message = message, extensions = {code: "UNAVAILABLE", retryable: true});
     }
 }
+
+public isolated service class CachedBook {
+    private final int id;
+    private final string title;
+
+    isolated function init(int id, string title) {
+        self.id = id;
+        self.title = title;
+    }
+
+    isolated resource function get id() returns int => self.id;
+
+    isolated resource function get title() returns string => self.title;
+
+    isolated resource function get author() returns CachedBookAuthor => {name: string `Author ${self.id}`};
+}
+
+public type CachedBookAuthor record {|
+    string name;
+|};

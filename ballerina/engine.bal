@@ -33,6 +33,10 @@ isolated class Engine {
     private final readonly & boolean isDocumentCachingEnabled;
     private final cache:Cache? documentCache;
     private final readonly & map<map<__Field>> objectFields;
+    private final int documentCacheSize;
+    // Validated operations of cached documents. A prepared operation is reused with other variable values; `true`
+    // means a later request may still prepare one, and `false` that none can be prepared.
+    private final map<PreparedOperation|boolean> preparedOperations = {};
 
     isolated function init(string schemaString, int? maxQueryDepth, Service s,
             readonly & (readonly & Interceptor)[] interceptors, boolean introspection,
@@ -62,6 +66,7 @@ isolated class Engine {
         self.isDocumentCachingEnabled = documentCacheConfig is DocumentCacheConfig && documentCacheConfig.enabled;
         self.cache = initCacheTable(cacheConfig, fieldCacheConfig);
         self.documentCache = initDocumentCacheTable(documentCacheConfig);
+        self.documentCacheSize = documentCacheConfig is DocumentCacheConfig ? documentCacheConfig.maxSize : 0;
         self.addService(s);
     }
 
@@ -130,6 +135,21 @@ isolated class Engine {
             return result;
         }
 
+        string? cacheKey = result.cacheKey;
+        string? operationKey = cacheKey is string ? cacheKey + "\n" + (operationName ?: "") : ();
+        PreparedOperation|boolean? preparedOperation = ();
+        if operationKey is string {
+            lock {
+                preparedOperation = self.preparedOperations[operationKey];
+            }
+        }
+        if preparedOperation is PreparedOperation {
+            parser:OperationNode? operationNode = getOperationWithVariables(preparedOperation, variables);
+            if operationNode is parser:OperationNode {
+                addObservabilityMetricsTags(GRAPHQL_OPERATION_TYPE, operationNode.getKind());
+                return operationNode;
+            }
+        }
         OutputObject|parser:DocumentNode validationResult = self.validateDocument(result, operationName, variables);
         if validationResult is OutputObject {
             addObservabilityMetricsTags(GRAPHQL_ERRORS, GRAPHQL_VALIDATION_ERROR);
@@ -138,6 +158,19 @@ isolated class Engine {
         // Since unused operation nodes are removed from the Document node, it includes only the operation node
         // related to the currently executing operation. Hence directly access that node from here.
         parser:OperationNode operationNode = validationResult.getOperations()[0];
+        if operationKey is string && (preparedOperation is () || preparedOperation is true) {
+            PreparedOperation|boolean prepared = prepareOperation(operationNode, variables);
+            if preparedOperation is () || prepared !is true {
+                lock {
+                    // Each document of the cache adds at most a few operations; the map is cleared when it outgrows
+                    // them.
+                    if self.preparedOperations.length() >= self.documentCacheSize * 4 {
+                        self.preparedOperations.removeAll();
+                    }
+                    self.preparedOperations[operationKey] = prepared;
+                }
+            }
+        }
         addObservabilityMetricsTags(GRAPHQL_OPERATION_TYPE, operationNode.getKind());
         return operationNode;
     }
@@ -175,23 +208,23 @@ isolated class Engine {
     }
 
     isolated function parse(string documentString) returns ParseResult|OutputObject {
-        if self.isDocumentCachingEnabled {
-            string cacheKey = generateDocumentCacheKey(documentString);
+        string? cacheKey = self.isDocumentCachingEnabled ? generateDocumentCacheKey(documentString) : ();
+        if cacheKey is string {
             any|error result = self.getFromDocumentCache(cacheKey);
             if result is parser:DocumentNode {
-                return {document: result, validationErrors: []};
+                return {document: result, validationErrors: [], cacheKey};
             }
         }
         parser:Parser parser = new (documentString);
         parser:DocumentNode|parser:Error parseResult = parser.parse();
         if parseResult is parser:DocumentNode {
             ParseResult result = {document: parseResult, validationErrors: parser.getErrors()};
-            if self.isDocumentCachingEnabled && result.validationErrors.length() == 0 {
-                string cacheKey = generateDocumentCacheKey(documentString);
+            if cacheKey is string && result.validationErrors.length() == 0 {
                 error? cacheStatus = self.addToDocumentCache(cacheKey, parseResult);
                 if cacheStatus is error {
                     log:printError("Failed to cache the document.", cacheStatus);
                 }
+                result.cacheKey = cacheKey;
             }
             return result;
         }
