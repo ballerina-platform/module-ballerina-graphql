@@ -15,38 +15,29 @@
 // under the License.
 
 public class CharReader {
-    private CharIterator iterator;
-    private string:Char?[] buffer;
+    private final string document;
+    private final int length;
+    private int index = 0;
 
     public isolated function init(string document) {
-        self.iterator = document.iterator();
-        self.buffer = [];
+        self.document = document;
+        self.length = document.length();
     }
 
     public isolated function peek(int into = 0) returns string:Char? {
-        if self.buffer.length() > into {
-            return self.buffer[into];
+        int position = self.index + into;
+        if position >= self.length {
+            return;
         }
-        int startIndex = self.buffer.length();
-        foreach int i in startIndex ... into {
-            string:Char? char = self.next();
-            self.buffer.push(char);
-        }
-        return self.buffer[into];
+        return self.document[position];
     }
 
     public isolated function read() returns string:Char? {
-        if self.buffer.length() > 0 {
-            return self.buffer.shift();
-        }
-        return self.next();
-    }
-
-    isolated function next() returns string:Char? {
-        CharIteratorNode? next = self.iterator.next();
-        if next is () {
+        if self.index >= self.length {
             return;
         }
-        return next.value;
+        string:Char char = self.document[self.index];
+        self.index += 1;
+        return char;
     }
 }
