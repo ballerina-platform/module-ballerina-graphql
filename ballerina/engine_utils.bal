@@ -165,6 +165,19 @@ isolated function generateDocumentCacheKey(string document) returns string {
     return hash.toBase64();
 }
 
+// A normalized key is a Base64 hash, which never starts with `#`, so the two kinds of key cannot clash.
+isolated function getDocumentTextCacheKey(string document) returns string => "#" + document;
+
+isolated function parseDocument(string documentString) returns ParseResult|OutputObject {
+    parser:Parser parser = new (documentString);
+    parser:DocumentNode|parser:Error parseResult = parser.parse();
+    if parseResult is parser:DocumentNode {
+        return {document: parseResult, validationErrors: parser.getErrors()};
+    }
+    ErrorDetail errorDetail = getErrorDetailFromError(<parser:Error>parseResult);
+    return getOutputObjectFromErrorDetail(errorDetail);
+}
+
 isolated function getStandardizeDocument(string document) returns string {
     int[] codePoints = document.toCodePointInts();
     string[] segments = [];
