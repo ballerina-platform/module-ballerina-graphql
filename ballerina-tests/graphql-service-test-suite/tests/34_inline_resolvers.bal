@@ -187,3 +187,22 @@ isolated function testInlineIgnoredWhereNotApplicable() returns error? {
     common:assertJsonValuesWithOrder(actualPayload, expectedPayload);
 }
 
+@test:Config {
+    groups: ["inline_resolvers"]
+}
+isolated function testInlineResolversKeepFieldCacheEntriesApart() returns error? {
+    string url = "http://localhost:9091/inline_resolvers_with_field_cache";
+    lock {
+        inlineCacheHolderKind = 1;
+    }
+    json actualPayload = check common:getJsonPayloadFromService(url,
+        "{ holder { ... on InlineCacheT1 { a(x: 5) { b { c } } } } }");
+    common:assertJsonValuesWithOrder(actualPayload, {data: {holder: {a: {b: {c: "T1"}}}}});
+    lock {
+        inlineCacheHolderKind = 2;
+    }
+    actualPayload = check common:getJsonPayloadFromService(url,
+        "{ holder { ... on InlineCacheT2 { a { b(x: 5) { c } } } } }");
+    common:assertJsonValuesWithOrder(actualPayload, {data: {holder: {a: {b: {c: "T2"}}}}});
+}
+
