@@ -19,7 +19,6 @@ import graphql.parser;
 import ballerina/cache;
 import ballerina/crypto;
 import ballerina/jballerina.java;
-import ballerina/lang.regexp;
 
 isolated function getOutputObjectFromErrorDetail(ErrorDetail|ErrorDetail[] errorDetail) returns OutputObject {
     if errorDetail is ErrorDetail {
