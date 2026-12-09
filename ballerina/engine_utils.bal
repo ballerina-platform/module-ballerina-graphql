@@ -206,3 +206,42 @@ isolated function getFieldComplexity(Engine engine, string coordinate) returns i
 isolated function analyzeServices(Service[] services) = @java:Method {
     'class: "io.ballerina.stdlib.graphql.runtime.engine.EngineUtils"
 } external;
+
+isolated function getObjectFields(readonly & __Schema schema) returns readonly & map<map<__Field>> {
+    map<map<__Field>> objectFields = {};
+    foreach __Type 'type in schema.types {
+        string? typeName = 'type.name;
+        __Field[]? fields = 'type.fields;
+        if 'type.kind != OBJECT || typeName is () || fields is () {
+            continue;
+        }
+        map<__Field> fieldsByName = {};
+        foreach __Field 'field in fields {
+            if !fieldsByName.hasKey('field.name) {
+                fieldsByName['field.name] = 'field;
+            }
+        }
+        objectFields[typeName] = fieldsByName;
+    }
+    return objectFields.cloneReadOnly();
+}
+
+isolated function getFieldTypeFromObjectFields(__Type parentType, readonly & map<map<__Field>> objectFields,
+        __Type[] typeArray, parser:FieldNode fieldNode) returns __Type {
+    // Only the list and non-null types wrap another type, and only object types are in the map.
+    __Type objectType = parentType;
+    __Type? ofType = objectType.ofType;
+    while ofType is __Type {
+        objectType = ofType;
+        ofType = objectType.ofType;
+    }
+    string? typeName = objectType.name;
+    if typeName is string {
+        map<__Field>? fields = objectFields[typeName];
+        __Field? 'field = fields is () ? () : fields[fieldNode.getName()];
+        if 'field is __Field {
+            return 'field.'type;
+        }
+    }
+    return getFieldTypeFromParentType(parentType, typeArray, fieldNode);
+}

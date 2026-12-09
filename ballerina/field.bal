@@ -40,13 +40,13 @@ public class Field {
             service object {}? serviceObject = (), readonly & (string|int)[] path = [],
             parser:RootOperationType operationType = parser:OPERATION_QUERY, string[] resourcePath = [],
             any|error fieldValue = (), ServerCacheConfig? cacheConfig = (), readonly & string[] parentArgHashes = [],
-            boolean isAlreadyCached = false, (readonly & (string|int)[])? cachePath = ()) {
+            boolean isAlreadyCached = false, readonly & (string|int)[] cachePath = path) {
         self.internalNode = internalNode;
         self.serviceObject = serviceObject;
         self.fieldType = fieldType;
         self.parentType = parentType;
         self.path = path;
-        self.cachePath = cachePath ?: path;
+        self.cachePath = cachePath;
         self.operationType = operationType;
         self.resourcePath = resourcePath;
         self.fieldValue = fieldValue;

@@ -32,6 +32,7 @@ isolated class Engine {
     private final readonly & QueryComplexityConfig? queryComplexityConfig;
     private final readonly & boolean isDocumentCachingEnabled;
     private final cache:Cache? documentCache;
+    private final readonly & map<map<__Field>> objectFields;
 
     isolated function init(string schemaString, int? maxQueryDepth, Service s,
             readonly & (readonly & Interceptor)[] interceptors, boolean introspection,
@@ -52,6 +53,7 @@ isolated class Engine {
         }
         self.maxQueryDepth = maxQueryDepth;
         self.schema = check createSchema(schemaString);
+        self.objectFields = getObjectFields(self.schema);
         self.interceptors = interceptors;
         self.isIntrospectionEnabled = introspection;
         self.isValidationEnabled = validation;
@@ -65,6 +67,10 @@ isolated class Engine {
 
     isolated function getSchema() returns readonly & __Schema {
         return self.schema;
+    }
+
+    isolated function getFieldType(__Type parentType, parser:FieldNode fieldNode) returns __Type {
+        return getFieldTypeFromObjectFields(parentType, self.objectFields, self.schema.types, fieldNode);
     }
 
     isolated function getInterceptors() returns (readonly & Interceptor)[] {
@@ -164,7 +170,7 @@ isolated class Engine {
         ExecutorVisitor executor = new (self, self.schema, context, result);
         modifiedOperationNode.accept(executor);
         OutputObject outputObject = executor.getOutput();
-        ResponseFormatter responseFormatter = new (self.schema);
+        ResponseFormatter responseFormatter = new (self.schema, self.objectFields);
         return responseFormatter.getCoercedOutputObject(outputObject, modifiedOperationNode);
     }
 
@@ -325,11 +331,13 @@ isolated class Engine {
                 string prefetchMethodName = getPrefetchMethodName(serviceObject, 'field)
                     ?: getDefaultPrefetchMethodName(fieldNode.getName());
                 if self.hasPrefetchMethod(serviceObject, prefetchMethodName) {
-                    addTracingInfomation({
-                        context,
-                        serviceName: prefetchMethodName,
-                        operationType: 'field.getOperationType()
-                    });
+                    if tracingEnabled {
+                        addTracingInfomation({
+                            context,
+                            serviceName: prefetchMethodName,
+                            operationType: 'field.getOperationType()
+                        });
+                    }
                     anydata result = self.getResultFromPrefetchMethodExecution(context, 'field, serviceObject, prefetchMethodName);
                     stopTracing(context);
                     return result;
@@ -342,17 +350,19 @@ isolated class Engine {
         readonly & string[] childArgHashes = (self.cache is cache:Cache) ?
             [...'field.getParentArgHashes(), generateArgHash('field.getInternalNode().getArguments())] :
             'field.getParentArgHashes();
-        ResponseGenerator responseGenerator = new (self, context, fieldType, 'field.getPath().clone(),
-            'field.getCacheConfig(), childArgHashes, 'field.getCachePath().clone()
+        ResponseGenerator responseGenerator = new (self, context, fieldType, 'field.getPath(),
+            'field.getCacheConfig(), childArgHashes, 'field.getCachePath()
         );
         do {
             if interceptor is readonly & Interceptor {
                 string interceptorName = self.getInterceptorName(interceptor);
-                addTracingInfomation({
-                    context,
-                    serviceName: interceptorName,
-                    operationType: 'field.getOperationType()
-                });
+                if tracingEnabled {
+                    addTracingInfomation({
+                        context,
+                        serviceName: interceptorName,
+                        operationType: 'field.getOperationType()
+                    });
+                }
                 any|error result = self.executeInterceptor(interceptor, 'field, context);
                 anydata response = check validateInterceptorReturnValue(fieldType, result, interceptorName);
                 stopTracing(context);
@@ -362,7 +372,9 @@ isolated class Engine {
             parser:RootOperationType operationType = 'field.getOperationType();
             if 'field.isCacheEnabled() && 'field.getOperationType() == parser:OPERATION_QUERY {
                 string cacheName = string `${'field.getName()}.cache`;
-                addTracingInfomation({context, serviceName: cacheName, operationType});
+                if tracingEnabled {
+                    addTracingInfomation({context, serviceName: cacheName, operationType});
+                }
                 addFieldMetric('field);
                 string cacheKey = 'field.getCacheKey();
                 any|error cachedValue = self.getFromCache(cacheKey);
@@ -377,11 +389,13 @@ isolated class Engine {
                     }
                 }
             } else {
-                addTracingInfomation({
-                    context,
-                    serviceName: 'field.getName(),
-                    operationType
-                });
+                if tracingEnabled {
+                    addTracingInfomation({
+                        context,
+                        serviceName: 'field.getName(),
+                        operationType
+                    });
+                }
                 addFieldMetric('field);
                 fieldValue = check self.getFieldValue(context, 'field, responseGenerator);
             }
@@ -459,7 +473,7 @@ isolated class Engine {
         string[] resourcePath = 'field.getResourcePath();
         readonly & (string|int)[] path = [...'field.getPath(), fieldNode.getName()];
         __Type parentType = 'field.getFieldType();
-        __Type fieldType = getFieldTypeFromParentType(parentType, self.schema.types, fieldNode);
+        __Type fieldType = self.getFieldType(parentType, fieldNode);
         readonly & (string|int)[] cachePath = [...'field.getCachePath(), fieldNode.getName()];
         Field selectionField = new (fieldNode, fieldType, parentType, 'field.getServiceObject(), path = path,
             resourcePath = resourcePath, cachePath = cachePath
