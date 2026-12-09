@@ -210,6 +210,16 @@ public class Engine {
         return resourceMethods.get(path.size() == 1 ? path.get(0) : String.join(PATH_SEPARATOR, path));
     }
 
+    /**
+     * Collects the methods of a service type ahead of the first request. The methods of a service type do not change
+     * once the service is attached, so the table is built when the service is started.
+     *
+     * @param serviceType the service type
+     */
+    public static void prepareServiceMethods(ServiceType serviceType) {
+        getServiceMethods(serviceType);
+    }
+
     private static ServiceMethods getServiceMethods(ServiceType serviceType) {
         return SERVICE_METHODS.computeIfAbsent(new TypeKey(serviceType), key -> new ServiceMethods(serviceType));
     }

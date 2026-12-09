@@ -137,7 +137,7 @@ isolated function getDefaultPrefetchMethodName(string fieldName) returns string 
         return fieldName;
     }
     int first = fieldName.getCodePoint(0);
-    if first < "a".getCodePoint(0) || first > "z".getCodePoint(0) {
+    if first < LOWERCASE_A_CODE_POINT || first > LOWERCASE_Z_CODE_POINT {
         return fieldName;
     }
     return DEFAULT_PREFETCH_METHOD_NAME_PREFIX + fieldName.substring(0, 1).toUpperAscii() + fieldName.substring(1);

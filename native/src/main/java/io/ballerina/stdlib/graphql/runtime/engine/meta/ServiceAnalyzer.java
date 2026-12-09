@@ -35,6 +35,7 @@ import io.ballerina.runtime.api.utils.StringUtils;
 import io.ballerina.runtime.api.utils.TypeUtils;
 import io.ballerina.runtime.api.values.BMap;
 import io.ballerina.runtime.api.values.BString;
+import io.ballerina.stdlib.graphql.runtime.engine.Engine;
 import io.ballerina.stdlib.graphql.runtime.utils.Utils;
 
 import java.util.HashMap;
@@ -142,6 +143,7 @@ public class ServiceAnalyzer {
     }
 
     private void analyzeServiceType(ServiceType serviceType) {
+        Engine.prepareServiceMethods(serviceType);
         for (ResourceMethodType resourceMethod : serviceType.getResourceMethods()) {
             String typeName = serviceType.getName();
             analyzeResourceMethod(resourceMethod, typeName);
