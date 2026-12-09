@@ -2285,9 +2285,11 @@ service on new graphql:Listener(9090) {
 
 The `inline` field marks a resolver as one that returns a value it already holds, without I/O. By default, it is `false`.
 
-The resolvers of an `isolated` service object run concurrently, each in a new strand. When `inline` is `true`, the resolver runs in the strand that resolves its parent instead, so the resolver does not pay for a new strand. When the resolver also has no parameters, no field interceptors, no field-level cache configuration, and no prefetch method, and the service has no interceptors, no cache, and no observability enabled, the engine calls it without creating a [field object](#102-field-object).
+The resolvers of an `isolated` service object run concurrently, each in a new strand. When `inline` is `true`, the resolver runs in the strand that resolves its parent instead, so the resolver does not pay for a new strand. The inline fields of a selection run after the other fields of that selection have started, together with their own selections. When the resolver also has no parameters, no field interceptors, no field-level cache configuration, and no prefetch method, and the service has no interceptors, no cache, and no observability enabled, the engine calls it without creating a [field object](#102-field-object).
 
-The result is the same as without the annotation. A resolver that waits on I/O must not be marked `inline`, as it then delays the other fields of its parent.
+The result is the same as without the annotation, including when the resolver or its selections return an error. A resolver that waits on I/O must not be marked `inline`, as it then delays its parent and the other inline fields of the selection.
+
+The `inline` field applies only to a `get` resource method with a single-segment path, of an `isolated` service object that is not the service attached to the listener. Elsewhere, it is ignored: on remote methods, subscription resolvers, hierarchical resource paths such as `get a/b`, the resolvers of the root service, and the resolvers of a service object that is not `isolated`.
 
 ###### Example: Inline Resolver
 

@@ -33,6 +33,7 @@ isolated class Engine {
     private final readonly & boolean isDocumentCachingEnabled;
     private final cache:Cache? documentCache;
     private final readonly & map<map<__Field>> objectFields;
+    private final readonly & boolean fieldObjectRequired;
 
     isolated function init(string schemaString, int? maxQueryDepth, Service s,
             readonly & (readonly & Interceptor)[] interceptors, boolean introspection,
@@ -62,6 +63,9 @@ isolated class Engine {
         self.isDocumentCachingEnabled = documentCacheConfig is DocumentCacheConfig && documentCacheConfig.enabled;
         self.cache = initCacheTable(cacheConfig, fieldCacheConfig);
         self.documentCache = initDocumentCacheTable(documentCacheConfig);
+        // Interceptors, a service cache and observability read the field object of every field.
+        self.fieldObjectRequired = interceptors.length() > 0 || cacheConfig is ServerCacheConfig || tracingEnabled
+            || metricsEnabled;
         self.addService(s);
     }
 
@@ -561,7 +565,9 @@ isolated class Engine {
         'class: "io.ballerina.stdlib.graphql.runtime.engine.Engine"
     } external;
 
-    isolated function getInlineMode(service object {} serviceObject, string fieldName) returns int = @java:Method {
+    isolated function isFieldObjectRequired() returns boolean => self.fieldObjectRequired;
+
+    isolated function getInlineModes(service object {} serviceObject) returns readonly & map<int>? = @java:Method {
         'class: "io.ballerina.stdlib.graphql.runtime.engine.Engine"
     } external;
 

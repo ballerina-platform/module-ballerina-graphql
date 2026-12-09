@@ -1575,4 +1575,31 @@ service /inline_resolvers on basicListener {
     isolated resource function get books() returns InlineBook[] => [new (1, "Dune"), new (2, "Emma")];
 
     isolated resource function get book() returns InlineBook => new (1, "Dune");
+
+    isolated resource function get orderBook() returns InlineOrderBook => new;
+
+    isolated resource function get prefetchBook() returns InlinePrefetchBook => new;
+
+    isolated resource function get hierarchicalBook() returns InlineHierarchicalBook => new;
+
+    isolated resource function get nonIsolatedBook() returns NonIsolatedInlineBook => new;
+
+    @graphql:ResourceConfig {inline: true}
+    isolated resource function get greeting() returns string => "Hello";
+}
+
+@graphql:ServiceConfig {
+    interceptors: [new InlineSuffixInterceptor()]
+}
+service /inline_resolvers_with_interceptor on basicListener {
+    isolated resource function get book() returns InlineBook => new (1, "Dune");
+}
+
+@graphql:ServiceConfig {
+    cacheConfig: {
+        enabled: true
+    }
+}
+service /inline_resolvers_with_cache on basicListener {
+    isolated resource function get book() returns InlineBook => new (1, "Dune");
 }

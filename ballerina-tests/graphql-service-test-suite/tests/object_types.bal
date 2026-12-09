@@ -15,6 +15,7 @@
 // under the License.
 
 import ballerina/graphql;
+import ballerina/lang.runtime;
 
 public type PeopleService StudentService|TeacherService;
 
@@ -379,4 +380,82 @@ public isolated service class InlineBook {
 
     @graphql:ResourceConfig {inline: true}
     isolated resource function get excerpt(int length) returns string => self.title.substring(0, length);
+}
+
+isolated boolean inlineSiblingStarted = false;
+
+public isolated service class InlineOrderProbe {
+    isolated resource function get siblingStarted() returns boolean {
+        foreach int i in 0 ..< 200 {
+            lock {
+                if inlineSiblingStarted {
+                    return true;
+                }
+            }
+            runtime:sleep(0.01);
+        }
+        return false;
+    }
+}
+
+public isolated service class InlineOrderBook {
+    @graphql:ResourceConfig {inline: true}
+    isolated resource function get probe() returns InlineOrderProbe => new;
+
+    isolated resource function get sibling() returns string {
+        lock {
+            inlineSiblingStarted = true;
+        }
+        return "started";
+    }
+}
+
+public isolated service class InlinePrefetchBook {
+    private string title = "";
+    private string subtitle = "";
+
+    isolated function preTitle(graphql:Context ctx) {
+        lock {
+            self.title = "Dune";
+        }
+    }
+
+    isolated function loadSubtitle(graphql:Context ctx) {
+        lock {
+            self.subtitle = "A novel";
+        }
+    }
+
+    @graphql:ResourceConfig {inline: true}
+    isolated resource function get title() returns string {
+        lock {
+            return self.title;
+        }
+    }
+
+    @graphql:ResourceConfig {inline: true, prefetchMethodName: "loadSubtitle"}
+    isolated resource function get subtitle() returns string {
+        lock {
+            return self.subtitle;
+        }
+    }
+}
+
+public isolated service class InlineHierarchicalBook {
+    @graphql:ResourceConfig {inline: true}
+    isolated resource function get details/title() returns string => "Dune";
+}
+
+public service class NonIsolatedInlineBook {
+    @graphql:ResourceConfig {inline: true}
+    resource function get title() returns string => "Emma";
+}
+
+readonly service class InlineSuffixInterceptor {
+    *graphql:Interceptor;
+
+    isolated remote function execute(graphql:Context context, graphql:Field 'field) returns anydata|error {
+        anydata result = context.resolve('field);
+        return result is string ? result + "!" : result;
+    }
 }
