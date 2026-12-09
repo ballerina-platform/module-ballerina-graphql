@@ -116,6 +116,8 @@ const PATH = "path";
 
 // Constants related to the DataLoader
 const DEFAULT_PREFETCH_METHOD_NAME_PREFIX = "pre";
+const int LOWERCASE_A_CODE_POINT = 97;
+const int LOWERCASE_Z_CODE_POINT = 122;
 
 // Localhost
 const LOCALHOST = "localhost";

@@ -25,7 +25,6 @@ import io.ballerina.runtime.api.types.ArrayType;
 import io.ballerina.runtime.api.types.Field;
 import io.ballerina.runtime.api.types.IntersectionType;
 import io.ballerina.runtime.api.types.RecordType;
-import io.ballerina.runtime.api.types.ResourceMethodType;
 import io.ballerina.runtime.api.types.ServiceType;
 import io.ballerina.runtime.api.types.Type;
 import io.ballerina.runtime.api.types.TypeTags;
@@ -47,7 +46,6 @@ import java.util.List;
 import java.util.Map;
 
 import static io.ballerina.runtime.api.types.TypeTags.SERVICE_TAG;
-import static io.ballerina.stdlib.graphql.commons.utils.TypeUtils.removeEscapeCharacter;
 import static io.ballerina.stdlib.graphql.runtime.engine.Engine.RESOURCE_MAP;
 import static io.ballerina.stdlib.graphql.runtime.engine.Engine.getDecodedSchema;
 import static io.ballerina.stdlib.graphql.runtime.utils.Utils.ERROR_TYPE;
@@ -126,24 +124,12 @@ public class EngineUtils {
     public static void analyzeServices(BArray services) {
         for (int i = 0; i < services.size(); i++) {
             BObject service = (BObject) services.get(i);
-            ServiceAnalyzer serviceAnalyzer = new ServiceAnalyzer((ServiceType) TypeUtils.getType(service));
+            ServiceType serviceType = (ServiceType) TypeUtils.getType(service);
+            Engine.prepareServiceMethods(serviceType);
+            ServiceAnalyzer serviceAnalyzer = new ServiceAnalyzer(serviceType);
             serviceAnalyzer.analyze();
             service.addNativeData(RESOURCE_MAP, serviceAnalyzer.getResourceMap());
         }
-    }
-
-    static boolean isPathsMatching(ResourceMethodType resourceMethod, List<String> paths) {
-        String[] resourcePath = resourceMethod.getResourcePath();
-        if (resourcePath.length != paths.size()) {
-            return false;
-        }
-
-        for (int i = 0; i < resourcePath.length; i++) {
-            if (!removeEscapeCharacter(resourcePath[i]).equals(paths.get(i))) {
-                return false;
-            }
-        }
-        return true;
     }
 
     public static boolean isEnum(UnionType unionType) {
