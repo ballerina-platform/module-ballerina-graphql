@@ -459,3 +459,41 @@ readonly service class InlineSuffixInterceptor {
         return result is string ? result + "!" : result;
     }
 }
+
+isolated int inlineCacheHolderKind = 1;
+
+public isolated service class InlineCacheLeaf {
+    private final string label;
+
+    isolated function init(string label) {
+        self.label = label;
+    }
+
+    @graphql:ResourceConfig {
+        cacheConfig: {
+            maxAge: 180
+        }
+    }
+    isolated resource function get c() returns string => self.label;
+}
+
+public isolated service class InlineCacheT1Child {
+    @graphql:ResourceConfig {inline: true}
+    isolated resource function get b() returns InlineCacheLeaf => new ("T1");
+}
+
+public isolated service class InlineCacheT2Child {
+    isolated resource function get b(int x) returns InlineCacheLeaf => new ("T2");
+}
+
+public isolated distinct service class InlineCacheT1 {
+    isolated resource function get a(int x) returns InlineCacheT1Child => new;
+}
+
+public isolated distinct service class InlineCacheT2 {
+    @graphql:ResourceConfig {inline: true}
+    isolated resource function get a() returns InlineCacheT2Child => new;
+}
+
+public type InlineCacheHolder InlineCacheT1|InlineCacheT2;
+

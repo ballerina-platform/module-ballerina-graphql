@@ -318,8 +318,10 @@ returns anydata {
             return self.addError(fieldValue, fieldNode, [...path, fieldNode.getAlias()]);
         }
         __Type fieldType = self.engine.getFieldType(self.fieldType, fieldNode);
+        readonly & string[] childArgHashes = self.engine.hasCache()
+            ? [...self.parentArgHashes, generateArgHash(fieldNode.getArguments())] : self.parentArgHashes;
         ResponseGenerator responseGenerator = new (self.engine, self.context, fieldType,
-            [...self.path, ...path, fieldNode.getAlias()], parentArgHashes = self.parentArgHashes,
+            [...self.path, ...path, fieldNode.getAlias()], parentArgHashes = childArgHashes,
             cachePath = [...self.cachePath, ...path, fieldNode.getName()]
         );
         return responseGenerator.getResult(fieldValue, fieldNode);

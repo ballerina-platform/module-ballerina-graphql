@@ -1595,6 +1595,14 @@ service /inline_resolvers_with_interceptor on basicListener {
     isolated resource function get book() returns InlineBook => new (1, "Dune");
 }
 
+service /inline_resolvers_with_field_cache on basicListener {
+    isolated resource function get holder() returns InlineCacheHolder {
+        lock {
+            return inlineCacheHolderKind == 1 ? new InlineCacheT1() : new InlineCacheT2();
+        }
+    }
+}
+
 @graphql:ServiceConfig {
     cacheConfig: {
         enabled: true

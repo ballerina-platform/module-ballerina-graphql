@@ -567,6 +567,8 @@ isolated class Engine {
 
     isolated function isFieldObjectRequired() returns boolean => self.fieldObjectRequired;
 
+    isolated function hasCache() returns boolean => self.cache is cache:Cache;
+
     isolated function getInlineModes(service object {} serviceObject) returns readonly & map<int>? = @java:Method {
         'class: "io.ballerina.stdlib.graphql.runtime.engine.Engine"
     } external;
