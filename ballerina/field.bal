@@ -16,8 +16,6 @@
 
 import graphql.parser;
 
-final parser:RootOperationType defaultOperationType = parser:OPERATION_QUERY;
-
 # Represents the information about a particular field of a GraphQL document.
 public class Field {
     private final parser:RootOperationType operationType;
@@ -40,7 +38,7 @@ public class Field {
 
     isolated function init(parser:FieldNode internalNode, __Type fieldType, __Type parentType,
             service object {}? serviceObject = (), readonly & (string|int)[] path = [],
-            parser:RootOperationType operationType = defaultOperationType, string[] resourcePath = [],
+            parser:RootOperationType operationType = parser:OPERATION_QUERY, string[] resourcePath = [],
             any|error fieldValue = (), ServerCacheConfig? cacheConfig = (), readonly & string[] parentArgHashes = [],
             boolean isAlreadyCached = false, readonly & (string|int)[] cachePath = path) {
         self.internalNode = internalNode;
