@@ -230,9 +230,6 @@ isolated function getStringEnd(int[] codePoints, int startIndex) returns int {
         if codePoint == QUOTE_CODE_POINT {
             return index + 1;
         }
-        if isLineTerminator(codePoint) {
-            return index;
-        }
         index += codePoint == BACKSLASH_CODE_POINT ? 2 : 1;
     }
     return codePoints.length();
