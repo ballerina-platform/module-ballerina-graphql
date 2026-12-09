@@ -87,6 +87,48 @@ isolated function testGetRequest() returns error? {
 @test:Config {
     groups: ["request_validation", "listener"]
 }
+isolated function testGetRequestWithVariables() returns error? {
+    string document = "query getProfile($profileId: Int!) { profile(id: $profileId) { name } }";
+    string encodedDocument = check url:encode(document, "UTF-8");
+    string encodedVariables = check url:encode({profileId: 1}.toJsonString(), "UTF-8");
+    json expectedPayload = {
+        data: {
+            profile: {
+                name: "Walter White"
+            }
+        }
+    };
+    http:Client httpClient = check new ("http://localhost:9091", httpVersion = "1.1");
+    string path = string `/records?query=${encodedDocument}&variables=${encodedVariables}`;
+    json actualPayload = check httpClient->get(path);
+    common:assertJsonValuesWithOrder(actualPayload, expectedPayload);
+}
+
+@test:Config {
+    groups: ["request_validation", "listener"],
+    dataProvider: dataProviderGetRequestWithInvalidVariables
+}
+isolated function testGetRequestWithInvalidVariables(string variables) returns error? {
+    string document = "query getProfile($profileId: Int!) { profile(id: $profileId) { name } }";
+    string encodedDocument = check url:encode(document, "UTF-8");
+    string encodedVariables = check url:encode(variables, "UTF-8");
+    http:Client httpClient = check new ("http://localhost:9091", httpVersion = "1.1");
+    string path = string `/records?query=${encodedDocument}&variables=${encodedVariables}`;
+    http:Response response = check httpClient->get(path);
+    common:assertResponseForBadRequest(response);
+    test:assertEquals(response.getTextPayload(), "Invalid format in request parameter: variables");
+}
+
+function dataProviderGetRequestWithInvalidVariables() returns string[][] {
+    return [
+        ["\"Walter White\""],
+        ["{\"profileId\": 1"]
+    ];
+}
+
+@test:Config {
+    groups: ["request_validation", "listener"]
+}
 isolated function testGetRequestWithEmptyQuery() returns error? {
     http:Client httpClient = check new ("http://localhost:9091", httpVersion = "1.1");
     string path = "/records?query=";
