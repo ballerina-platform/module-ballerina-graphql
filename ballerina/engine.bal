@@ -37,6 +37,7 @@ isolated class Engine {
     // Validated operations of cached documents. A prepared operation is reused with other variable values; `true`
     // means a later request may still prepare one, and `false` that none can be prepared.
     private final map<PreparedOperation|boolean> preparedOperations = {};
+    private final readonly & boolean fieldObjectRequired;
 
     isolated function init(string schemaString, int? maxQueryDepth, Service s,
             readonly & (readonly & Interceptor)[] interceptors, boolean introspection,
@@ -67,6 +68,9 @@ isolated class Engine {
         self.cache = initCacheTable(cacheConfig, fieldCacheConfig);
         self.documentCache = initDocumentCacheTable(documentCacheConfig);
         self.documentCacheSize = documentCacheConfig is DocumentCacheConfig ? documentCacheConfig.maxSize : 0;
+        // Interceptors, a service cache and observability read the field object of every field.
+        self.fieldObjectRequired = interceptors.length() > 0 || cacheConfig is ServerCacheConfig || tracingEnabled
+            || metricsEnabled;
         self.addService(s);
     }
 
@@ -596,7 +600,9 @@ isolated class Engine {
         'class: "io.ballerina.stdlib.graphql.runtime.engine.Engine"
     } external;
 
-    isolated function getInlineMode(service object {} serviceObject, string fieldName) returns int = @java:Method {
+    isolated function isFieldObjectRequired() returns boolean => self.fieldObjectRequired;
+
+    isolated function getInlineModes(service object {} serviceObject) returns readonly & map<int>? = @java:Method {
         'class: "io.ballerina.stdlib.graphql.runtime.engine.Engine"
     } external;
 

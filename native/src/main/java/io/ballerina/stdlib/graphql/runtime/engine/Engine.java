@@ -21,8 +21,11 @@ package io.ballerina.stdlib.graphql.runtime.engine;
 import io.ballerina.runtime.api.Environment;
 import io.ballerina.runtime.api.Runtime;
 import io.ballerina.runtime.api.creators.ErrorCreator;
+import io.ballerina.runtime.api.creators.TypeCreator;
+import io.ballerina.runtime.api.creators.ValueCreator;
 import io.ballerina.runtime.api.types.IntersectionType;
 import io.ballerina.runtime.api.types.MethodType;
+import io.ballerina.runtime.api.types.PredefinedTypes;
 import io.ballerina.runtime.api.types.RemoteMethodType;
 import io.ballerina.runtime.api.types.ResourceMethodType;
 import io.ballerina.runtime.api.types.ServiceType;
@@ -87,9 +90,8 @@ public class Engine {
                     return size() > MAX_CACHED_SERVICE_TYPES;
                 }
             };
-    private static final int NOT_INLINE = 0;
-    private static final int INLINE = 1;
-    private static final int INLINE_DIRECT = 2;
+    private static final long INLINE = 1;
+    private static final long INLINE_DIRECT = 2;
     private static final BString INLINE_FIELD = StringUtils.fromString("inline");
     private static final BString INTERCEPTORS_FIELD = StringUtils.fromString("interceptors");
     private static final BString PREFETCH_METHOD_NAME_FIELD = StringUtils.fromString("prefetchMethodName");
@@ -287,8 +289,9 @@ public class Engine {
         private final Map<String, Map<List<String>, ResourceMethodType>> resourceMethods = new HashMap<>();
         private final Map<String, RemoteMethodType> remoteMethods = new HashMap<>();
         private final Set<String> methodNames = new HashSet<>();
-        private final Map<String, Integer> inlineModes = new HashMap<>();
         private final Map<String, ResourceMethodType> inlineMethods = new HashMap<>();
+        // The inline mode of each inline field, as a frozen Ballerina map; null when the type has no inline field.
+        private final BMap<BString, Object> inlineModes;
 
         private ServiceMethods(ServiceType serviceType) {
             for (ResourceMethodType resourceMethod : serviceType.getResourceMethods()) {
@@ -307,6 +310,7 @@ public class Engine {
             for (MethodType method : serviceType.getMethods()) {
                 methodNames.add(method.getName());
             }
+            Map<String, Long> modes = new HashMap<>();
             Map<List<String>, ResourceMethodType> getMethods = resourceMethods.getOrDefault(GET_ACCESSOR, Map.of());
             for (Map.Entry<List<String>, ResourceMethodType> entry : getMethods.entrySet()) {
                 if (entry.getKey().size() != 1) {
@@ -318,9 +322,18 @@ public class Engine {
                         || !Boolean.TRUE.equals(config.get(INLINE_FIELD))) {
                     continue;
                 }
-                inlineModes.put(fieldName, isDirect(fieldName, method, config) ? INLINE_DIRECT : INLINE);
+                modes.put(fieldName, isDirect(fieldName, method, config) ? INLINE_DIRECT : INLINE);
                 inlineMethods.put(fieldName, method);
             }
+            inlineModes = modes.isEmpty() ? null : createInlineModes(modes);
+        }
+
+        private static BMap<BString, Object> createInlineModes(Map<String, Long> modes) {
+            BMap<BString, Object> inlineModes = ValueCreator.createMapValue(
+                    TypeCreator.createMapType(PredefinedTypes.TYPE_INT));
+            modes.forEach((fieldName, mode) -> inlineModes.put(StringUtils.fromString(fieldName), mode));
+            inlineModes.freezeDirect();
+            return inlineModes;
         }
 
         // A resolver is called directly, without the field object, when nothing but the call itself needs it: no
@@ -407,14 +420,13 @@ public class Engine {
         return getServiceMethods(serviceType).methodNames.contains(prefetchMethodName.getValue());
     }
 
-    public static long getInlineMode(BObject serviceObject, BString fieldName) {
-        ServiceType serviceType = (ServiceType) serviceObject.getOriginalType();
-        Integer mode = getServiceMethods(serviceType).inlineModes.get(fieldName.getValue());
-        return mode == null ? NOT_INLINE : mode;
+    public static Object getInlineModes(BObject service) {
+        ServiceType serviceType = (ServiceType) TypeUtils.getType(service);
+        return getServiceMethods(serviceType).inlineModes;
     }
 
     public static Object executeInlineResolver(Environment environment, BObject service, BString fieldName) {
-        ServiceType serviceType = (ServiceType) service.getOriginalType();
+        ServiceType serviceType = (ServiceType) TypeUtils.getType(service);
         ResourceMethodType resourceMethod = getServiceMethods(serviceType).inlineMethods.get(fieldName.getValue());
         return environment.yieldAndRun(() -> {
             try {

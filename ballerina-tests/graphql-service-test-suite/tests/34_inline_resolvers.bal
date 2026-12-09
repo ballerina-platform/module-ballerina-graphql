@@ -107,3 +107,83 @@ isolated function testInlineResolversWithAliasesAndFragments() returns error? {
     };
     common:assertJsonValuesWithOrder(actualPayload, expectedPayload);
 }
+
+@test:Config {
+    groups: ["inline_resolvers"]
+}
+isolated function testInlineResolverDoesNotDelaySiblings() returns error? {
+    string url = "http://localhost:9091/inline_resolvers";
+    string document = "{ orderBook { probe { siblingStarted } sibling } }";
+    json actualPayload = check common:getJsonPayloadFromService(url, document);
+    json expectedPayload = {
+        data: {
+            orderBook: {probe: {siblingStarted: true}, sibling: "started"}
+        }
+    };
+    common:assertJsonValuesWithOrder(actualPayload, expectedPayload);
+}
+
+@test:Config {
+    groups: ["inline_resolvers"]
+}
+isolated function testInlineResolversWithPrefetchMethods() returns error? {
+    string url = "http://localhost:9091/inline_resolvers";
+    string document = "{ prefetchBook { title subtitle } }";
+    json actualPayload = check common:getJsonPayloadFromService(url, document);
+    json expectedPayload = {
+        data: {
+            prefetchBook: {title: "Dune", subtitle: "A novel"}
+        }
+    };
+    common:assertJsonValuesWithOrder(actualPayload, expectedPayload);
+}
+
+@test:Config {
+    groups: ["inline_resolvers"]
+}
+isolated function testInlineResolversWithInterceptor() returns error? {
+    string url = "http://localhost:9091/inline_resolvers_with_interceptor";
+    string document = "{ book { id title author { name } } }";
+    json actualPayload = check common:getJsonPayloadFromService(url, document);
+    json expectedPayload = {
+        data: {
+            book: {id: 1, title: "Dune!", author: {name: "Author 1!"}}
+        }
+    };
+    common:assertJsonValuesWithOrder(actualPayload, expectedPayload);
+}
+
+@test:Config {
+    groups: ["inline_resolvers"]
+}
+isolated function testInlineResolversWithCache() returns error? {
+    string url = "http://localhost:9091/inline_resolvers_with_cache";
+    string document = "{ book { id title author { name } } }";
+    json expectedPayload = {
+        data: {
+            book: {id: 1, title: "Dune", author: {name: "Author 1"}}
+        }
+    };
+    foreach int i in 0 ..< 2 {
+        json actualPayload = check common:getJsonPayloadFromService(url, document);
+        common:assertJsonValuesWithOrder(actualPayload, expectedPayload);
+    }
+}
+
+@test:Config {
+    groups: ["inline_resolvers"]
+}
+isolated function testInlineIgnoredWhereNotApplicable() returns error? {
+    string url = "http://localhost:9091/inline_resolvers";
+    string document = "{ greeting hierarchicalBook { details { title } } nonIsolatedBook { title } }";
+    json actualPayload = check common:getJsonPayloadFromService(url, document);
+    json expectedPayload = {
+        data: {
+            greeting: "Hello",
+            hierarchicalBook: {details: {title: "Dune"}},
+            nonIsolatedBook: {title: "Emma"}
+        }
+    };
+    common:assertJsonValuesWithOrder(actualPayload, expectedPayload);
+}
+

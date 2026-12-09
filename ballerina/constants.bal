@@ -31,10 +31,11 @@ const CONTENT_ENCODING = "Content-Encoding";
 
 const SCHEMA_FIELD = "__schema";
 const TYPE_NAME_FIELD = "__typename";
-
-const NOT_INLINE = 0;
-const INLINE_DIRECT = 2;
 const TYPE_FIELD = "__type";
+
+// Inline modes of a resolver
+const INLINE = 1;
+const INLINE_DIRECT = 2;
 
 const SCHEMA_TYPE_NAME = "__Schema";
 const TYPE_TYPE_NAME = "__Type";

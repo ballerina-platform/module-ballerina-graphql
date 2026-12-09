@@ -241,23 +241,27 @@ returns anydata {
         Data result = {};
         [parser:FieldNode, future<anydata>][] selectionFutures = [];
         readonly & (string|int)[] clonedPath = [...path];
+        readonly & map<int>? inlineModes = self.engine.getInlineModes(serviceObject);
+        parser:FieldNode[] inlineFields = [];
         foreach parser:SelectionNode selection in parentNode.getSelections() {
             if selection is parser:FieldNode {
-                int inlineMode = self.engine.getInlineMode(serviceObject, selection.getName());
-                if inlineMode != NOT_INLINE {
-                    anydata fieldValue = inlineMode == INLINE_DIRECT && self.canResolveDirectly()
-                        ? self.resolveDirectly(serviceObject, selection, clonedPath)
-                        : self.getResultFromObject(serviceObject, selection, clonedPath);
-                    result[selection.getAlias()] = fieldValue is ErrorDetail ? () : fieldValue;
-                    continue;
+                if inlineModes is map<int> {
+                    // The entry is added here so that the result keeps the order of the selections.
+                    result[selection.getAlias()] = ();
+                    if inlineModes.hasKey(selection.getName()) {
+                        inlineFields.push(selection);
+                        continue;
+                    }
                 }
-                // The entry is added here so that the result keeps the order of the selections.
-                result[selection.getAlias()] = ();
                 future<anydata> 'future = start self.getResultFromObject(serviceObject, selection, clonedPath);
                 selectionFutures.push([selection, 'future]);
             } else if selection is parser:FragmentNode {
-                self.getResultForFragmentFromServiceParallely(serviceObject, selection, result, clonedPath);
+                self.getResultForFragmentFromServiceParallely(serviceObject, selection, result, clonedPath,
+                    inlineModes);
             }
+        }
+        if inlineModes is map<int> {
+            self.resolveInlineFields(serviceObject, inlineFields, inlineModes, result, clonedPath);
         }
         foreach [parser:FieldNode, future<anydata>] [selection, 'future] in selectionFutures {
             anydata|error fieldValue = wait 'future;
@@ -278,18 +282,34 @@ returns anydata {
         return result;
     }
 
-    // An inline resolver without arguments, interceptors, cache or prefetch method is called without a field object
-    // when no engine-level interceptor, cache, tracing or field metric would need one.
-    isolated function canResolveDirectly() returns boolean {
-        return self.cacheConfig is () && !tracingEnabled && !metricsEnabled
-            && self.engine.getInterceptors().length() == 0;
+    // Inline fields run in this strand once the other fields of the selection have started, so they do not delay
+    // them. An inline resolver without arguments, interceptors, cache or prefetch method is called without a field
+    // object when nothing at the engine or the parent level needs one.
+    isolated function resolveInlineFields(isolated service object {} serviceObject, parser:FieldNode[] fields,
+            readonly & map<int> inlineModes, Data result, readonly & (string|int)[] path) {
+        boolean isDirectCallAllowed = self.cacheConfig is () && !self.engine.isFieldObjectRequired();
+        foreach parser:FieldNode selection in fields {
+            anydata|error fieldValue = isDirectCallAllowed && inlineModes.get(selection.getName()) == INLINE_DIRECT
+                ? trap self.resolveDirectly(serviceObject, selection, path)
+                : trap self.getResultFromObject(serviceObject, selection, path);
+            if fieldValue is error {
+                result[selection.getAlias()] = ();
+                ErrorDetail errorDetail = {
+                    message: fieldValue.message(),
+                    locations: [selection.getLocation()],
+                    path
+                };
+                lock {
+                    self.context.addError(errorDetail);
+                }
+                continue;
+            }
+            result[selection.getAlias()] = fieldValue is ErrorDetail ? () : fieldValue;
+        }
     }
 
     isolated function resolveDirectly(isolated service object {} serviceObject, parser:FieldNode fieldNode,
             readonly & (string|int)[] path) returns anydata {
-        if fieldNode.getName() == TYPE_NAME_FIELD {
-            return getTypeNameFromValue(serviceObject);
-        }
         any|error fieldValue = self.engine.executeInlineResolver(serviceObject, fieldNode.getName());
         if fieldValue is Scalar || fieldValue is Scalar[] {
             return fieldValue;
@@ -306,30 +326,33 @@ returns anydata {
     }
 
     isolated function getResultForFragmentFromServiceParallely(isolated service object {} parentValue,
-            parser:FragmentNode parentNode, Data result, (string|int)[] path = []) {
+            parser:FragmentNode parentNode, Data result, (string|int)[] path, readonly & map<int>? inlineModes) {
         string typeName = getTypeNameFromValue(parentValue);
         if parentNode.getOnType() != typeName && !self.isPossibleTypeOfInterface(parentNode.getOnType(), typeName) {
             return;
         }
         [parser:FieldNode, future<anydata>][] selections = [];
         readonly & (string|int)[] clonedPath = [...path];
+        parser:FieldNode[] inlineFields = [];
         foreach parser:SelectionNode selection in parentNode.getSelections() {
             if selection is parser:FieldNode {
-                int inlineMode = self.engine.getInlineMode(parentValue, selection.getName());
-                if inlineMode != NOT_INLINE {
-                    anydata fieldValue = inlineMode == INLINE_DIRECT && self.canResolveDirectly()
-                        ? self.resolveDirectly(parentValue, selection, clonedPath)
-                        : self.getResultFromObject(parentValue, selection, clonedPath);
-                    result[selection.getAlias()] = fieldValue is ErrorDetail ? () : fieldValue;
-                    continue;
+                if inlineModes is map<int> {
+                    // The entry is added here so that the result keeps the order of the selections.
+                    result[selection.getAlias()] = ();
+                    if inlineModes.hasKey(selection.getName()) {
+                        inlineFields.push(selection);
+                        continue;
+                    }
                 }
-                // The entry is added here so that the result keeps the order of the selections.
-                result[selection.getAlias()] = ();
                 future<anydata> 'future = start self.getResultFromObject(parentValue, selection, clonedPath);
                 selections.push([selection, 'future]);
             } else if selection is parser:FragmentNode {
-                self.getResultForFragmentFromServiceParallely(parentValue, selection, result, clonedPath);
+                self.getResultForFragmentFromServiceParallely(parentValue, selection, result, clonedPath,
+                    inlineModes);
             }
+        }
+        if inlineModes is map<int> {
+            self.resolveInlineFields(parentValue, inlineFields, inlineModes, result, clonedPath);
         }
         foreach [parser:FieldNode, future<anydata>] [selection, 'future] in selections {
             anydata|error fieldValue = wait 'future;
