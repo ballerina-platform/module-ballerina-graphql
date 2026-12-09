@@ -136,7 +136,8 @@ isolated class Engine {
         }
 
         string? cacheKey = result.cacheKey;
-        string? operationKey = cacheKey is string ? cacheKey + "\n" + (operationName ?: "") : ();
+        string? operationKey = cacheKey is string
+            ? cacheKey + (operationName is string ? "\nname:" + operationName : "\nnone") : ();
         PreparedOperation|boolean? preparedOperation = ();
         if operationKey is string {
             lock {

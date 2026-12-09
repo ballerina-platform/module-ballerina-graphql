@@ -99,6 +99,20 @@ isolated function testCachedDocumentWithTwoOperations() returns error? {
 }
 
 @test:Config {
+    groups: ["document_cache"]
+}
+isolated function testCachedDocumentWithEmptyOperationName() returns error? {
+    string document = "query A { book(id: 9) { id } }";
+    foreach string? operationName in [(), "", (), ""] {
+        json actualPayload = check common:getJsonPayloadFromService(DOCUMENT_CACHE_URL, document,
+                operationName = operationName);
+        json expectedPayload = check common:getJsonPayloadFromService(NO_DOCUMENT_CACHE_URL, document,
+                operationName = operationName);
+        test:assertEquals(actualPayload, expectedPayload, string `Operation name: ${operationName.toString()}`);
+    }
+}
+
+@test:Config {
     groups: ["document_cache"],
     dataProvider: dataProviderCachedDocumentVariables
 }
