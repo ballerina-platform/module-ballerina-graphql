@@ -70,22 +70,7 @@ isolated class Engine {
     }
 
     isolated function getFieldType(__Type parentType, parser:FieldNode fieldNode) returns __Type {
-        // Only the list and non-null types wrap another type, and only object types are in the map.
-        __Type objectType = parentType;
-        __Type? ofType = objectType.ofType;
-        while ofType is __Type {
-            objectType = ofType;
-            ofType = objectType.ofType;
-        }
-        string? typeName = objectType.name;
-        if typeName is string {
-            map<__Field>? fields = self.objectFields[typeName];
-            __Field? 'field = fields is () ? () : fields[fieldNode.getName()];
-            if 'field is __Field {
-                return 'field.'type;
-            }
-        }
-        return getFieldTypeFromParentType(parentType, self.schema.types, fieldNode);
+        return getFieldTypeFromObjectFields(parentType, self.objectFields, self.schema.types, fieldNode);
     }
 
     isolated function getInterceptors() returns (readonly & Interceptor)[] {
