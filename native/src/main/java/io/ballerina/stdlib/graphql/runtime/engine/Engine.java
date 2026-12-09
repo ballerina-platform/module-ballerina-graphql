@@ -49,10 +49,10 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 
 import static io.ballerina.runtime.observability.ObservabilityConstants.KEY_OBSERVER_CONTEXT;
 import static io.ballerina.stdlib.graphql.commons.utils.TypeUtils.removeEscapeCharacter;
@@ -76,8 +76,16 @@ import static io.ballerina.stdlib.graphql.runtime.utils.Utils.handleFailureAndEx
  */
 public class Engine {
     public static final String RESOURCE_MAP = "graphql.resourceMap";
-    private static final String PATH_SEPARATOR = "/";
-    private static final Map<TypeKey, ServiceMethods> SERVICE_METHODS = new ConcurrentHashMap<>();
+    private static final int MAX_CACHED_SERVICE_TYPES = 1024;
+    // Inline service objects create a new service type per request, and method types reference their service type,
+    // so entries cannot be weak. Bound the cache with LRU eviction instead. Access must synchronize on the map.
+    private static final Map<TypeKey, ServiceMethods> SERVICE_METHODS =
+            new LinkedHashMap<>(MAX_CACHED_SERVICE_TYPES, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<TypeKey, ServiceMethods> eldest) {
+                    return size() > MAX_CACHED_SERVICE_TYPES;
+                }
+            };
     private static volatile BString resourceConfigIdentifier;
 
     private Engine() {
@@ -202,11 +210,12 @@ public class Engine {
     }
 
     private static ResourceMethodType getResourceMethod(ServiceType serviceType, List<String> path, String accessor) {
-        Map<String, ResourceMethodType> resourceMethods = getServiceMethods(serviceType).resourceMethods.get(accessor);
+        Map<List<String>, ResourceMethodType> resourceMethods =
+                getServiceMethods(serviceType).resourceMethods.get(accessor);
         if (resourceMethods == null) {
             return null;
         }
-        return resourceMethods.get(path.size() == 1 ? path.get(0) : String.join(PATH_SEPARATOR, path));
+        return resourceMethods.get(path);
     }
 
     /**
@@ -220,7 +229,18 @@ public class Engine {
     }
 
     private static ServiceMethods getServiceMethods(ServiceType serviceType) {
-        return SERVICE_METHODS.computeIfAbsent(new TypeKey(serviceType), key -> new ServiceMethods(serviceType));
+        TypeKey key = new TypeKey(serviceType);
+        synchronized (SERVICE_METHODS) {
+            ServiceMethods cached = SERVICE_METHODS.get(key);
+            if (cached != null) {
+                return cached;
+            }
+        }
+        ServiceMethods methods = new ServiceMethods(serviceType);
+        synchronized (SERVICE_METHODS) {
+            ServiceMethods existing = SERVICE_METHODS.putIfAbsent(key, methods);
+            return existing != null ? existing : methods;
+        }
     }
 
     private static BString getResourceConfigIdentifier() {
@@ -255,20 +275,20 @@ public class Engine {
      * methods. The methods of a type do not change, so they are read once.
      */
     private static final class ServiceMethods {
-        private final Map<String, Map<String, ResourceMethodType>> resourceMethods = new HashMap<>();
+        private final Map<String, Map<List<String>, ResourceMethodType>> resourceMethods = new HashMap<>();
         private final Map<String, RemoteMethodType> remoteMethods = new HashMap<>();
         private final Set<String> methodNames = new HashSet<>();
 
         private ServiceMethods(ServiceType serviceType) {
             for (ResourceMethodType resourceMethod : serviceType.getResourceMethods()) {
                 String[] resourcePath = resourceMethod.getResourcePath();
-                String[] path = new String[resourcePath.length];
-                for (int i = 0; i < resourcePath.length; i++) {
-                    path[i] = removeEscapeCharacter(resourcePath[i]);
+                List<String> path = new ArrayList<>(resourcePath.length);
+                for (String segment : resourcePath) {
+                    path.add(removeEscapeCharacter(segment));
                 }
                 // The first method of a path is the one that a search through the methods in order finds.
                 resourceMethods.computeIfAbsent(resourceMethod.getAccessor(), accessor -> new HashMap<>())
-                        .putIfAbsent(String.join(PATH_SEPARATOR, path), resourceMethod);
+                        .putIfAbsent(path, resourceMethod);
             }
             for (RemoteMethodType remoteMethod : serviceType.getRemoteMethods()) {
                 remoteMethods.putIfAbsent(remoteMethod.getName(), remoteMethod);
