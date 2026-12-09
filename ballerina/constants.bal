@@ -138,4 +138,12 @@ const OPERATION_VALIDATION = "validation";
 const OPERATION_EXECUTION = "execution";
 
 // Document Standardization constants
-const STRING_PLACEHOLDER = "-STRING-";
+const TAB_CODE_POINT = 9;
+const LINE_FEED_CODE_POINT = 10;
+const CARRIAGE_RETURN_CODE_POINT = 13;
+const SPACE_CODE_POINT = 32;
+const QUOTE_CODE_POINT = 34;
+const HASH_CODE_POINT = 35;
+const BACKSLASH_CODE_POINT = 92;
+const CLOSE_BRACKET_CODE_POINT = 93;
+const CLOSE_BRACE_CODE_POINT = 125;

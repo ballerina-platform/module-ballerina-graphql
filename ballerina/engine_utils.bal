@@ -19,7 +19,6 @@ import graphql.parser;
 import ballerina/cache;
 import ballerina/crypto;
 import ballerina/jballerina.java;
-import ballerina/lang.regexp;
 
 isolated function getOutputObjectFromErrorDetail(ErrorDetail|ErrorDetail[] errorDetail) returns OutputObject {
     if errorDetail is ErrorDetail {
@@ -167,28 +166,93 @@ isolated function generateDocumentCacheKey(string document) returns string {
 }
 
 isolated function getStandardizeDocument(string document) returns string {
-    // Find all string & block string values and replace them with placeholder `-STRING-`
-    string:RegExp pattern = re `"""([\s\S]*?)"""|"((?:[^"\\]|\\["\\/bfnrt]|\\u[0-9A-Fa-f]{4})*)"`;
-    regexp:Span[] strings = pattern.findAll(document);
-    string formattedDocument = pattern.replaceAll(document.trim(), STRING_PLACEHOLDER);
-    // Remove all comments
-    pattern = re `#.*`;
-    formattedDocument = pattern.replaceAll(formattedDocument, "");
-    // Replace multiple spaces and new lines between fields and args with a single comma
-    pattern = re `[a-zA-Z0-9_"}\-\]]([\s]+)[_a-zA-Z]`;
-    formattedDocument = pattern.replaceAll(formattedDocument, replaceFunction);
-    // Remove remaining spaces and new lines
-    pattern = re `[\s]+`;
-    formattedDocument = pattern.replaceAll(formattedDocument, "");
-    // Replace placeholder `-STRING-` with original string values
-    foreach regexp:Span span in strings {
-        pattern = re `-STRING-`;
-        formattedDocument = pattern.replace(formattedDocument, span.substring());
+    int[] codePoints = document.toCodePointInts();
+    string[] segments = [];
+    int previousCodePoint = -1;
+    boolean isAfterIgnoredText = false;
+    int index = 0;
+    while index < codePoints.length() {
+        int codePoint = codePoints[index];
+        if codePoint == HASH_CODE_POINT {
+            index = getCommentEnd(codePoints, index);
+            isAfterIgnoredText = true;
+        } else if isWhiteSpaceOrLineTerminator(codePoint) {
+            index += 1;
+            isAfterIgnoredText = true;
+        } else {
+            // White space and comments are dropped. A comma takes their place after a name, number, string, `}` or
+            // `]` when a name, number or string follows, so no two tokens run together.
+            if isAfterIgnoredText && needsSeparator(previousCodePoint, codePoint) {
+                segments.push(",");
+            }
+            int segmentEnd = getSegmentEnd(codePoints, index);
+            segments.push(document.substring(index, segmentEnd));
+            previousCodePoint = codePoints[segmentEnd - 1];
+            isAfterIgnoredText = false;
+            index = segmentEnd;
+        }
     }
-    return formattedDocument;
+    return string:'join("", ...segments);
 }
 
-isolated function replaceFunction(regexp:Groups groups) returns string => re `\s+`.replaceAll(groups[0].substring(), ",");
+isolated function getCommentEnd(int[] codePoints, int startIndex) returns int {
+    int index = startIndex;
+    while index < codePoints.length() && !isLineTerminator(codePoints[index]) {
+        index += 1;
+    }
+    return index;
+}
+
+isolated function getSegmentEnd(int[] codePoints, int startIndex) returns int {
+    int index = startIndex;
+    while index < codePoints.length() && codePoints[index] != HASH_CODE_POINT
+        && !isWhiteSpaceOrLineTerminator(codePoints[index]) {
+        index = codePoints[index] == QUOTE_CODE_POINT ? getStringEnd(codePoints, index) : index + 1;
+    }
+    return index;
+}
+
+isolated function getStringEnd(int[] codePoints, int startIndex) returns int {
+    if isTripleQuote(codePoints, startIndex) {
+        int index = startIndex + 3;
+        while index < codePoints.length() {
+            if isTripleQuote(codePoints, index) {
+                return index + 3;
+            }
+            // An escaped triple quote does not end a block string.
+            index += codePoints[index] == BACKSLASH_CODE_POINT && isTripleQuote(codePoints, index + 1) ? 4 : 1;
+        }
+        return codePoints.length();
+    }
+    int index = startIndex + 1;
+    while index < codePoints.length() {
+        int codePoint = codePoints[index];
+        if codePoint == QUOTE_CODE_POINT {
+            return index + 1;
+        }
+        index += codePoint == BACKSLASH_CODE_POINT ? 2 : 1;
+    }
+    return codePoints.length();
+}
+
+isolated function isTripleQuote(int[] codePoints, int index) returns boolean =>
+    index + 2 < codePoints.length() && codePoints[index] == QUOTE_CODE_POINT
+        && codePoints[index + 1] == QUOTE_CODE_POINT && codePoints[index + 2] == QUOTE_CODE_POINT;
+
+isolated function needsSeparator(int previousCodePoint, int nextCodePoint) returns boolean =>
+    (isNameOrNumberCodePoint(previousCodePoint)
+        || previousCodePoint is QUOTE_CODE_POINT|CLOSE_BRACKET_CODE_POINT|CLOSE_BRACE_CODE_POINT)
+    && (isNameOrNumberCodePoint(nextCodePoint) || nextCodePoint == QUOTE_CODE_POINT);
+
+isolated function isNameOrNumberCodePoint(int codePoint) returns boolean =>
+    (codePoint >= 48 && codePoint <= 57) || (codePoint >= 65 && codePoint <= 90) || codePoint == 95
+        || (codePoint >= 97 && codePoint <= 122);
+
+isolated function isWhiteSpaceOrLineTerminator(int codePoint) returns boolean =>
+    codePoint is TAB_CODE_POINT|SPACE_CODE_POINT || isLineTerminator(codePoint);
+
+isolated function isLineTerminator(int codePoint) returns boolean =>
+    codePoint is LINE_FEED_CODE_POINT|CARRIAGE_RETURN_CODE_POINT;
 
 isolated function hasRecordReturnType(service object {} serviceObject, string[] path)
     returns boolean = @java:Method {
