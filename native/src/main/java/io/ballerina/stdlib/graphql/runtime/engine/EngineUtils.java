@@ -124,7 +124,9 @@ public class EngineUtils {
     public static void analyzeServices(BArray services) {
         for (int i = 0; i < services.size(); i++) {
             BObject service = (BObject) services.get(i);
-            ServiceAnalyzer serviceAnalyzer = new ServiceAnalyzer((ServiceType) TypeUtils.getType(service));
+            ServiceType serviceType = (ServiceType) TypeUtils.getType(service);
+            Engine.prepareServiceMethods(serviceType);
+            ServiceAnalyzer serviceAnalyzer = new ServiceAnalyzer(serviceType);
             serviceAnalyzer.analyze();
             service.addNativeData(RESOURCE_MAP, serviceAnalyzer.getResourceMap());
         }

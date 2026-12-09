@@ -168,12 +168,11 @@ public class Engine {
                                                BObject fieldObject, BObject responseGenerator, boolean validation) {
         ServiceType serviceType = (ServiceType) TypeUtils.getType(service);
         String fieldName = fieldObject.getObjectValue(INTERNAL_NODE).getStringValue(NAME_FIELD).getValue();
-        for (RemoteMethodType remoteMethod : serviceType.getRemoteMethods()) {
-            if (remoteMethod.getName().equals(fieldName)) {
-                ArgumentHandler argumentHandler =
-                        new ArgumentHandler(remoteMethod, context, fieldObject, responseGenerator, validation);
-                return getResultObject(environment, service, remoteMethod.getName(), argumentHandler);
-            }
+        RemoteMethodType remoteMethod = getRemoteMethod(serviceType, fieldName);
+        if (remoteMethod != null) {
+            ArgumentHandler argumentHandler =
+                    new ArgumentHandler(remoteMethod, context, fieldObject, responseGenerator, validation);
+            return getResultObject(environment, service, remoteMethod.getName(), argumentHandler);
         }
         return null;
     }
@@ -208,6 +207,16 @@ public class Engine {
             return null;
         }
         return resourceMethods.get(path.size() == 1 ? path.get(0) : String.join(PATH_SEPARATOR, path));
+    }
+
+    /**
+     * Collects the methods of a service type ahead of the first request. The methods of a service type do not change
+     * once the service is attached, so the table is built when the service is started.
+     *
+     * @param serviceType the service type
+     */
+    public static void prepareServiceMethods(ServiceType serviceType) {
+        getServiceMethods(serviceType);
     }
 
     private static ServiceMethods getServiceMethods(ServiceType serviceType) {
@@ -247,6 +256,7 @@ public class Engine {
      */
     private static final class ServiceMethods {
         private final Map<String, Map<String, ResourceMethodType>> resourceMethods = new HashMap<>();
+        private final Map<String, RemoteMethodType> remoteMethods = new HashMap<>();
         private final Set<String> methodNames = new HashSet<>();
 
         private ServiceMethods(ServiceType serviceType) {
@@ -259,6 +269,9 @@ public class Engine {
                 // The first method of a path is the one that a search through the methods in order finds.
                 resourceMethods.computeIfAbsent(resourceMethod.getAccessor(), accessor -> new HashMap<>())
                         .putIfAbsent(String.join(PATH_SEPARATOR, path), resourceMethod);
+            }
+            for (RemoteMethodType remoteMethod : serviceType.getRemoteMethods()) {
+                remoteMethods.putIfAbsent(remoteMethod.getName(), remoteMethod);
             }
             for (MethodType method : serviceType.getMethods()) {
                 methodNames.add(method.getName());
@@ -290,12 +303,7 @@ public class Engine {
     }
 
     private static RemoteMethodType getRemoteMethod(ServiceType serviceType, String methodName) {
-        for (RemoteMethodType remoteMethod : serviceType.getRemoteMethods()) {
-            if (remoteMethod.getName().equals(methodName)) {
-                return remoteMethod;
-            }
-        }
-        return null;
+        return getServiceMethods(serviceType).remoteMethods.get(methodName);
     }
 
     private static Object[] getInterceptorArguments(BObject context, BObject field) {
