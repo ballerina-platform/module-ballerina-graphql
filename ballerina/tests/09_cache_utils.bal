@@ -121,6 +121,11 @@ function dataProviderDocumentCacheUtilsWithAdjacentTokens() returns string[][] {
         ["{ joined(first: \"x\", second: \"p\") }", "{joined(first:\"x\",second:\"p\")}"],
         ["{ names(values: [\"\" \"x\" \"\" \"\"]) }", "{names(values:[\"\",\"x\",\"\",\"\"])}"],
         ["{ names(values: [\"\"\"x\"\"\" \"\"]) }", "{names(values:[\"\"\"x\"\"\",\"\"])}"],
-        ["{ joined(first: \"p\nq\") }", "{joined(first:\"p\nq\")}"]
+        ["{ joined(first: \"p\nq\") }", "{joined(first:\"p\nq\")}"],
+        ["{ joined(first: \"a\\\"b\" , second: \"x\") }", "{joined(first:\"a\\\"b\",second:\"x\")}"],
+        [
+            "{ joined(first: \"\"\"a\\\"\"\" b\"\"\" , second: \"x\") }",
+            "{joined(first:\"\"\"a\\\"\"\" b\"\"\",second:\"x\")}"
+        ]
     ];
 }
