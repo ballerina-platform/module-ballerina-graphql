@@ -351,3 +351,13 @@ public isolated service class CachedBook {
 public type CachedBookAuthor record {|
     string name;
 |};
+
+public enum CachedShelf {
+    FICTION,
+    POETRY
+}
+
+public type CachedBookInput record {|
+    int id;
+    string title;
+|};

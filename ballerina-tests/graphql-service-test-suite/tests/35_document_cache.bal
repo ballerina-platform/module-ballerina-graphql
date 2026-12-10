@@ -149,6 +149,35 @@ function dataProviderCachedDocumentVariables() returns [string, map<json>?[]][] 
         ],
         ["query Count($n: Int) { count(n: $n) }", [{n: 1}, {n: ()}, {}, {n: 2}]],
         ["{ book(id: 8) { id title } }", [(), {}]],
-        ["query Book($id: Int!) { book(id: $id) { id author { name } } }", [{id: 1}, {id: 2}]]
+        ["query Book($id: Int!) { book(id: $id) { id author { name } } }", [{id: 1}, {id: 2}]],
+        ["query Key($key: ID!) { key(key: $key) }", [{key: "a"}, {key: 1}, {key: "b"}, {key: 2}]],
+        ["query Half($x: Float!) { half(x: $x) }", [{x: 1}, {x: 2.5}, {x: 3}, {x: "four"}]],
+        ["query Price($amount: Decimal!) { price(amount: $amount) }", [{amount: 1}, {amount: 2.5}, {amount: 3}]],
+        [
+            "query Shelf($shelf: CachedShelf!) { shelf(shelf: $shelf) }",
+            [{shelf: "FICTION"}, {shelf: "POETRY"}, {shelf: "OTHER"}]
+        ],
+        ["query Total($counts: [Int!]!) { total(counts: $counts) }", [{counts: [1, 2]}, {counts: [3]}, {counts: 4}]],
+        ["query Total($n: Int!) { total(counts: [$n, 2]) }", [{n: 1}, {n: 5}]],
+        [
+            "query Describe($book: CachedBookInput!) { describe(book: $book) }",
+            [{book: {id: 1, title: "A"}}, {book: {id: 2, title: "B"}}, {book: {id: 3}}]
+        ],
+        ["query Describe($title: String!) { describe(book: {id: 1, title: $title}) }", [{title: "A"}, {title: "B"}]]
     ];
+}
+
+@test:Config {
+    groups: ["document_cache"]
+}
+isolated function testCachedDocumentsAfterPreparedOperationsAreCleared() returns error? {
+    // The service caches 10 documents, so 45 operations clear its prepared operations. The second round repeats them.
+    foreach int round in 0 ..< 2 {
+        foreach int i in 0 ..< 45 {
+            string document = string `query Book${i}($id: Int!) { book(id: $id) { id } }`;
+            int id = i + round * 100;
+            json actualPayload = check common:getJsonPayloadFromService(DOCUMENT_CACHE_URL, document, {id});
+            test:assertEquals(actualPayload, {data: {book: {id}}}, string `Operation Book${i}, round ${round}`);
+        }
+    }
 }

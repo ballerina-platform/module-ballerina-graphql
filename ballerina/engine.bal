@@ -163,8 +163,9 @@ isolated class Engine {
             PreparedOperation|boolean prepared = prepareOperation(operationNode, variables);
             if preparedOperation is () || prepared !is true {
                 lock {
-                    // Each document of the cache adds at most a few operations; the map is cleared when it outgrows
-                    // them.
+                    // The cache module does not report evictions, so an entry cannot leave with its document. The map
+                    // is cleared as a whole at four times the document cache size, which bounds its memory; an
+                    // operation still in use is prepared again on its next request.
                     if self.preparedOperations.length() >= self.documentCacheSize * 4 {
                         self.preparedOperations.removeAll();
                     }
