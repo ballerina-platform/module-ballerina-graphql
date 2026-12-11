@@ -241,12 +241,19 @@ returns anydata {
         Data result = {};
         [parser:FieldNode, future<anydata>][] selectionFutures = [];
         readonly & (string|int)[] clonedPath = [...path];
+        readonly & map<boolean>? directFields = self.getDirectFields(serviceObject);
         foreach parser:SelectionNode selection in parentNode.getSelections() {
             if selection is parser:FieldNode {
-                future<anydata> 'future = start self.getResultFromObject(serviceObject, selection, clonedPath);
+                future<anydata> 'future;
+                if directFields is map<boolean> && directFields.hasKey(selection.getName()) {
+                    'future = start self.resolveDirectly(serviceObject, selection, clonedPath);
+                } else {
+                    'future = start self.getResultFromObject(serviceObject, selection, clonedPath);
+                }
                 selectionFutures.push([selection, 'future]);
             } else if selection is parser:FragmentNode {
-                self.getResultForFragmentFromServiceParallely(serviceObject, selection, result, clonedPath);
+                self.getResultForFragmentFromServiceParallely(serviceObject, selection, result, clonedPath,
+                    directFields);
             }
         }
         foreach [parser:FieldNode, future<anydata>] [selection, 'future] in selectionFutures {
@@ -268,8 +275,36 @@ returns anydata {
         return result;
     }
 
+    // A resolver that needs no field object is called directly, when nothing at the engine or the parent level needs
+    // one either. Returns `()` when no field of the object is called directly.
+    isolated function getDirectFields(isolated service object {} serviceObject) returns readonly & map<boolean>? {
+        if self.cacheConfig is () && !self.engine.isFieldObjectRequired() {
+            return self.engine.getDirectFields(serviceObject);
+        }
+        return;
+    }
+
+    isolated function resolveDirectly(isolated service object {} serviceObject, parser:FieldNode fieldNode,
+            readonly & (string|int)[] path) returns anydata {
+        any|error fieldValue = self.engine.executeDirectResolver(serviceObject, fieldNode.getName());
+        if fieldValue is Scalar || fieldValue is Scalar[] {
+            return fieldValue;
+        }
+        if fieldValue is error {
+            return self.addError(fieldValue, fieldNode, [...path, fieldNode.getAlias()]);
+        }
+        __Type fieldType = self.engine.getFieldType(self.fieldType, fieldNode);
+        readonly & string[] childArgHashes = self.engine.hasCache()
+            ? [...self.parentArgHashes, generateArgHash(fieldNode.getArguments())] : self.parentArgHashes;
+        ResponseGenerator responseGenerator = new (self.engine, self.context, fieldType,
+            [...self.path, ...path, fieldNode.getAlias()], parentArgHashes = childArgHashes,
+            cachePath = [...self.cachePath, ...path, fieldNode.getName()]
+        );
+        return responseGenerator.getResult(fieldValue, fieldNode);
+    }
+
     isolated function getResultForFragmentFromServiceParallely(isolated service object {} parentValue,
-            parser:FragmentNode parentNode, Data result, (string|int)[] path = []) {
+            parser:FragmentNode parentNode, Data result, (string|int)[] path, readonly & map<boolean>? directFields) {
         string typeName = getTypeNameFromValue(parentValue);
         if parentNode.getOnType() != typeName && !self.isPossibleTypeOfInterface(parentNode.getOnType(), typeName) {
             return;
@@ -278,10 +313,16 @@ returns anydata {
         readonly & (string|int)[] clonedPath = [...path];
         foreach parser:SelectionNode selection in parentNode.getSelections() {
             if selection is parser:FieldNode {
-                future<anydata> 'future = start self.getResultFromObject(parentValue, selection, clonedPath);
+                future<anydata> 'future;
+                if directFields is map<boolean> && directFields.hasKey(selection.getName()) {
+                    'future = start self.resolveDirectly(parentValue, selection, clonedPath);
+                } else {
+                    'future = start self.getResultFromObject(parentValue, selection, clonedPath);
+                }
                 selections.push([selection, 'future]);
             } else if selection is parser:FragmentNode {
-                self.getResultForFragmentFromServiceParallely(parentValue, selection, result, clonedPath);
+                self.getResultForFragmentFromServiceParallely(parentValue, selection, result, clonedPath,
+                    directFields);
             }
         }
         foreach [parser:FieldNode, future<anydata>] [selection, 'future] in selections {
