@@ -1570,3 +1570,52 @@ service /subfields on basicListener {
         };
     }
 }
+
+@graphql:ServiceConfig {
+    documentCacheConfig: {maxSize: 10},
+    maxQueryDepth: 2
+}
+service /document_cache on basicListener {
+    isolated resource function get book(int id) returns CachedBook => new (id, "Dune");
+
+    isolated resource function get greet(string name, boolean loud) returns string =>
+        loud ? string `HELLO ${name}` : string `Hello ${name}`;
+
+    isolated resource function get count(int? n) returns int => n ?: -1;
+
+    isolated resource function get key(@graphql:ID string key) returns string => key;
+
+    isolated resource function get half(float x) returns float => x / 2;
+
+    isolated resource function get price(decimal amount) returns decimal => amount;
+
+    isolated resource function get shelf(CachedShelf shelf) returns string => shelf;
+
+    isolated resource function get total(int[] counts) returns int => int:sum(...counts);
+
+    isolated resource function get describe(CachedBookInput book) returns string => string `${book.id}: ${book.title}`;
+}
+
+@graphql:ServiceConfig {
+    maxQueryDepth: 2
+}
+service /no_document_cache on basicListener {
+    isolated resource function get book(int id) returns CachedBook => new (id, "Dune");
+
+    isolated resource function get greet(string name, boolean loud) returns string =>
+        loud ? string `HELLO ${name}` : string `Hello ${name}`;
+
+    isolated resource function get count(int? n) returns int => n ?: -1;
+
+    isolated resource function get key(@graphql:ID string key) returns string => key;
+
+    isolated resource function get half(float x) returns float => x / 2;
+
+    isolated resource function get price(decimal amount) returns decimal => amount;
+
+    isolated resource function get shelf(CachedShelf shelf) returns string => shelf;
+
+    isolated resource function get total(int[] counts) returns int => int:sum(...counts);
+
+    isolated resource function get describe(CachedBookInput book) returns string => string `${book.id}: ${book.title}`;
+}
