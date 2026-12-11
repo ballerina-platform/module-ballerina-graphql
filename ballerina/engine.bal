@@ -33,6 +33,7 @@ isolated class Engine {
     private final readonly & boolean isDocumentCachingEnabled;
     private final cache:Cache? documentCache;
     private final readonly & map<map<__Field>> objectFields;
+    private final readonly & boolean fieldObjectRequired;
 
     isolated function init(string schemaString, int? maxQueryDepth, Service s,
             readonly & (readonly & Interceptor)[] interceptors, boolean introspection,
@@ -62,6 +63,9 @@ isolated class Engine {
         self.isDocumentCachingEnabled = documentCacheConfig is DocumentCacheConfig && documentCacheConfig.enabled;
         self.cache = initCacheTable(cacheConfig, fieldCacheConfig);
         self.documentCache = initDocumentCacheTable(documentCacheConfig);
+        // Interceptors, a service cache and observability read the field object of every field.
+        self.fieldObjectRequired = interceptors.length() > 0 || cacheConfig is ServerCacheConfig || tracingEnabled
+            || metricsEnabled;
         self.addService(s);
     }
 
@@ -558,6 +562,19 @@ isolated class Engine {
 
     isolated function hasPrefetchMethod(service object {} serviceObject, string prefetchMethodName)
     returns boolean = @java:Method {
+        'class: "io.ballerina.stdlib.graphql.runtime.engine.Engine"
+    } external;
+
+    isolated function isFieldObjectRequired() returns boolean => self.fieldObjectRequired;
+
+    isolated function hasCache() returns boolean => self.cache is cache:Cache;
+
+    isolated function getDirectFields(service object {} serviceObject) returns readonly & map<boolean>? = @java:Method {
+        'class: "io.ballerina.stdlib.graphql.runtime.engine.Engine"
+    } external;
+
+    isolated function executeDirectResolver(service object {} serviceObject, string fieldName)
+    returns any|error = @java:Method {
         'class: "io.ballerina.stdlib.graphql.runtime.engine.Engine"
     } external;
 
