@@ -110,6 +110,11 @@ isolated function getFieldObject(parser:FieldNode fieldNode, parser:RootOperatio
     );
 }
 
+isolated function getFieldGetters(string schemaString) returns readonly & map<readonly & map<boolean>>
+= @java:Method {
+    'class: "io.ballerina.stdlib.graphql.runtime.engine.Engine"
+} external;
+
 isolated function createSchema(string schemaString) returns readonly & __Schema|Error
 = @java:Method {
     'class: "io.ballerina.stdlib.graphql.runtime.engine.Engine"

@@ -33,6 +33,7 @@ isolated class Engine {
     private final readonly & boolean isDocumentCachingEnabled;
     private final cache:Cache? documentCache;
     private final readonly & map<map<__Field>> objectFields;
+    private final readonly & map<readonly & map<boolean>> fieldGetters;
 
     isolated function init(string schemaString, int? maxQueryDepth, Service s,
             readonly & (readonly & Interceptor)[] interceptors, boolean introspection,
@@ -62,6 +63,8 @@ isolated class Engine {
         self.isDocumentCachingEnabled = documentCacheConfig is DocumentCacheConfig && documentCacheConfig.enabled;
         self.cache = initCacheTable(cacheConfig, fieldCacheConfig);
         self.documentCache = initDocumentCacheTable(documentCacheConfig);
+        // An interceptor runs for every field and can do I/O, so with interceptors every field keeps its own strand.
+        self.fieldGetters = interceptors.length() > 0 ? {} : getFieldGetters(schemaString);
         self.addService(s);
     }
 
@@ -560,6 +563,10 @@ isolated class Engine {
     returns boolean = @java:Method {
         'class: "io.ballerina.stdlib.graphql.runtime.engine.Engine"
     } external;
+
+    isolated function hasFieldGetters() returns boolean => self.fieldGetters.length() > 0;
+
+    isolated function getFieldGetters(string typeName) returns readonly & map<boolean>? => self.fieldGetters[typeName];
 
     isolated function executePrefetchMethod(Context context, service object {} serviceObject,
             handle prefetchMethodHandle, Field 'field) = @java:Method {
