@@ -165,6 +165,19 @@ isolated function generateDocumentCacheKey(string document) returns string {
     return hash.toBase64();
 }
 
+// A normalized key is a Base64 hash, which never starts with `#`, so the two kinds of key cannot clash.
+isolated function getDocumentTextCacheKey(string document) returns string => "#" + document;
+
+isolated function parseDocument(string documentString) returns ParseResult|OutputObject {
+    parser:Parser parser = new (documentString);
+    parser:DocumentNode|parser:Error parseResult = parser.parse();
+    if parseResult is parser:DocumentNode {
+        return {document: parseResult, validationErrors: parser.getErrors()};
+    }
+    ErrorDetail errorDetail = getErrorDetailFromError(<parser:Error>parseResult);
+    return getOutputObjectFromErrorDetail(errorDetail);
+}
+
 isolated function getStandardizeDocument(string document) returns string {
     int[] codePoints = document.toCodePointInts();
     string[] segments = [];
@@ -308,4 +321,175 @@ isolated function getFieldTypeFromObjectFields(__Type parentType, readonly & map
         }
     }
     return getFieldTypeFromParentType(parentType, typeArray, fieldNode);
+}
+
+// Returns `false` when the operation cannot be reused with other variable values: a variable is used in a directive,
+// inside a list or an input object, or is not of an `Int`, `String` or `Boolean` type. Returns `true` when this
+// request does not give each variable such a value, but a later one may.
+isolated function prepareOperation(parser:OperationNode operation, map<json>? variables)
+        returns PreparedOperation|boolean {
+    map<parser:VariableNode> definitions = operation.getVaribleDefinitions();
+    map<json> values = variables ?: {};
+    if values.length() != definitions.length() {
+        return true;
+    }
+    foreach string name in definitions.keys() {
+        if values[name] !is int|string|boolean {
+            return true;
+        }
+    }
+    map<parser:ArgumentType> kinds = {};
+    if hasVariableInDirectives(operation.getDirectives())
+            || !addVariableKinds(operation.getSelections(), values, kinds)
+            || kinds.length() != definitions.length() {
+        return false;
+    }
+    return {operation, variables: kinds.cloneReadOnly()};
+}
+
+isolated function addVariableKinds(parser:SelectionNode[] selections, map<json> values,
+        map<parser:ArgumentType> kinds) returns boolean {
+    foreach parser:SelectionNode selection in selections {
+        if hasVariableInDirectives(selection.getDirectives()) {
+            return false;
+        }
+        if selection is parser:FieldNode {
+            foreach parser:ArgumentNode argument in selection.getArguments() {
+                string? name = argument.getVariableName();
+                if !argument.isVariableDefinition() || name is () {
+                    if hasVariableInValue(argument.getValue()) {
+                        return false;
+                    }
+                    continue;
+                }
+                parser:ArgumentType kind = argument.getKind();
+                parser:ArgumentType? knownKind = kinds[name];
+                // The value in the validated operation must be the given one, not a coerced one.
+                if !isValueOfKind(argument.getVariableValue(), kind) || !isValueOfKind(values[name], kind)
+                        || (knownKind is parser:ArgumentType && knownKind != kind) {
+                    return false;
+                }
+                kinds[name] = kind;
+            }
+        }
+        if !addVariableKinds(selection.getSelections(), values, kinds) {
+            return false;
+        }
+    }
+    return true;
+}
+
+isolated function hasVariableInDirectives(parser:DirectiveNode[] directives) returns boolean {
+    foreach parser:DirectiveNode directive in directives {
+        foreach parser:ArgumentNode argument in directive.getArguments() {
+            if argument.isVariableDefinition() || hasVariableInValue(argument.getValue()) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+isolated function hasVariableInValue(parser:ArgumentValue|parser:ArgumentValue[] value) returns boolean {
+    if value is parser:ArgumentNode {
+        return value.isVariableDefinition() || hasVariableInValue(value.getValue());
+    }
+    if value is parser:ArgumentValue[] {
+        foreach parser:ArgumentValue item in value {
+            if hasVariableInValue(item) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+isolated function isValueOfKind(json value, parser:ArgumentType kind) returns boolean {
+    match kind {
+        parser:T_INT => {
+            return value is int;
+        }
+        parser:T_STRING => {
+            return value is string;
+        }
+        parser:T_BOOLEAN => {
+            return value is boolean;
+        }
+    }
+    return false;
+}
+
+// Returns `()` when a variable has no value, or a value of another kind than the operation was prepared with.
+isolated function getOperationWithVariables(PreparedOperation prepared, map<json>? variables)
+        returns parser:OperationNode? {
+    map<json> values = variables ?: {};
+    if values.length() != prepared.variables.length() {
+        return;
+    }
+    foreach string name in prepared.variables.keys() {
+        if !isValueOfKind(values[name], prepared.variables.get(name)) {
+            return;
+        }
+    }
+    parser:OperationNode operation = prepared.operation;
+    parser:SelectionNode[]? selections = getSelectionsWithVariables(operation.getSelections(), values);
+    return selections is () ? operation : operation.modifyWithSelections(selections);
+}
+
+// Returns `()` when no selection holds a variable.
+isolated function getSelectionsWithVariables(parser:SelectionNode[] selections, map<json> values)
+        returns parser:SelectionNode[]? {
+    parser:SelectionNode[]? modifiedSelections = ();
+    foreach int i in 0 ..< selections.length() {
+        parser:SelectionNode selection = selections[i];
+        parser:SelectionNode? modifiedSelection = ();
+        if selection is parser:FieldNode {
+            modifiedSelection = getFieldWithVariables(selection, values);
+        } else if selection is parser:FragmentNode {
+            parser:SelectionNode[]? fragmentSelections = getSelectionsWithVariables(selection.getSelections(), values);
+            if fragmentSelections is parser:SelectionNode[] {
+                modifiedSelection = selection.modifyWithSelections(fragmentSelections);
+            }
+        }
+        if modifiedSelections is parser:SelectionNode[] {
+            modifiedSelections.push(modifiedSelection ?: selection);
+        } else if modifiedSelection is parser:SelectionNode {
+            parser:SelectionNode[] updatedSelections = [];
+            foreach int j in 0 ..< i {
+                updatedSelections.push(selections[j]);
+            }
+            updatedSelections.push(modifiedSelection);
+            modifiedSelections = updatedSelections;
+        }
+    }
+    return modifiedSelections;
+}
+
+isolated function getFieldWithVariables(parser:FieldNode fieldNode, map<json> values) returns parser:FieldNode? {
+    parser:ArgumentNode[] arguments = fieldNode.getArguments();
+    parser:ArgumentNode[]? modifiedArguments = ();
+    foreach parser:ArgumentNode argument in arguments {
+        if argument.isVariableDefinition() {
+            parser:ArgumentNode[] updatedArguments = [];
+            foreach parser:ArgumentNode item in arguments {
+                string? name = item.getVariableName();
+                if item.isVariableDefinition() && name is string {
+                    // The compiler crashes when this call is an argument of `push`; see
+                    // https://github.com/ballerina-platform/ballerina-lang/issues/39764.
+                    parser:ArgumentNode modifiedItem = item.modifyWith(variableValue = values.get(name));
+                    updatedArguments.push(modifiedItem);
+                } else {
+                    updatedArguments.push(item);
+                }
+            }
+            modifiedArguments = updatedArguments;
+            break;
+        }
+    }
+    parser:SelectionNode[]? selections = getSelectionsWithVariables(fieldNode.getSelections(), values);
+    if modifiedArguments is () && selections is () {
+        return;
+    }
+    return fieldNode.modifyWith(modifiedArguments ?: arguments, selections ?: fieldNode.getSelections(),
+            fieldNode.getDirectives());
 }
