@@ -128,6 +128,7 @@ The conforming implementation of the specification is released and included in t
         * 7.2.2 [Prefetch Method Name Configurations](#722-prefetch-method-name-configurations)
         * 7.2.3 [Field-level Cache Configurations](#723-field-level-cache-configurations)
         * 7.2.4 [Query Complexity Configurations](#724-query-complexity-configurations)
+        * 7.2.5 [Inline Resolver Configuration](#725-inline-resolver-configuration)
     * 7.3 [Interceptor Configuration](#73-interceptor-configuration)
         * 7.3.1 [Scope Configuration](#731-scope-configuration)
     * 7.4 [ID Annotation](#74-id-annotation)
@@ -2277,6 +2278,33 @@ service on new graphql:Listener(9090) {
     resource function get name(int id) returns string {
         // ...
    }
+}
+```
+
+#### 7.2.5 Inline Resolver Configuration
+
+The `inline` field marks a resolver as one that returns a value it already holds, without I/O. By default, it is `false`.
+
+The resolvers of an `isolated` service object run concurrently, each in a new strand. When `inline` is `true`, the resolver runs in the strand that resolves its parent instead, so the resolver does not pay for a new strand. The inline fields of a selection run after the other fields of that selection have started, together with their own selections. When the resolver also has no parameters, no field interceptors, no field-level cache configuration, and no prefetch method, and the service has no interceptors, no cache, and no observability enabled, the engine calls it without creating a [field object](#102-field-object).
+
+The result is the same as without the annotation, including when the resolver or its selections return an error. A resolver that waits on I/O must not be marked `inline`, as it then delays its parent and the other inline fields of the selection.
+
+The `inline` field applies only to a `get` resource method with a single-segment path, of an `isolated` service object that is not the service attached to the listener. Elsewhere, it is ignored: on remote methods, subscription resolvers, hierarchical resource paths such as `get a/b`, the resolvers of the root service, and the resolvers of a service object that is not `isolated`.
+
+###### Example: Inline Resolver
+
+```ballerina
+isolated service class Book {
+    private final string title;
+
+    isolated function init(string title) {
+        self.title = title;
+    }
+
+    @graphql:ResourceConfig {
+        inline: true
+    }
+    isolated resource function get title() returns string => self.title;
 }
 ```
 
