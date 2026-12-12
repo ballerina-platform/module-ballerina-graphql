@@ -331,3 +331,52 @@ public isolated service class BankAccount {
         return error graphql:ServiceError(message, message = message, extensions = {code: "UNAVAILABLE", retryable: true});
     }
 }
+
+public type GetterBookRow record {|
+    string title;
+    string? subtitle;
+|};
+
+public isolated service class GetterAuthor {
+    private final string name;
+
+    isolated function init(string name) {
+        self.name = name;
+    }
+
+    isolated resource function get name() returns string => self.name;
+}
+
+public isolated service class GetterBook {
+    private final int id;
+    private final readonly & GetterBookRow row;
+    private final readonly & string[] tags = ["fiction", "classic"];
+
+    isolated function init(int id, GetterBookRow row) {
+        self.id = id;
+        self.row = row.cloneReadOnly();
+    }
+
+    isolated resource function get id() returns int => self.id;
+
+    isolated resource function get title() returns string => self.row.title;
+
+    isolated resource function get subtitle() returns string? => self.row.subtitle;
+
+    isolated resource function get day() returns Weekday => MONDAY;
+
+    isolated resource function get tags() returns string[] => self.tags;
+
+    isolated resource function get pages() returns int => self.id * 100;
+
+    isolated resource function get author() returns GetterAuthor => new (string `Author ${self.id}`);
+}
+
+readonly service class GetterSuffixInterceptor {
+    *graphql:Interceptor;
+
+    isolated remote function execute(graphql:Context context, graphql:Field 'field) returns anydata|error {
+        anydata result = context.resolve('field);
+        return result is string ? result + "!" : result;
+    }
+}

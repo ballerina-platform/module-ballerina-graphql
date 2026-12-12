@@ -31,6 +31,7 @@ import io.ballerina.compiler.api.symbols.MethodSymbol;
 import io.ballerina.compiler.api.symbols.ObjectTypeSymbol;
 import io.ballerina.compiler.api.symbols.ParameterKind;
 import io.ballerina.compiler.api.symbols.ParameterSymbol;
+import io.ballerina.compiler.api.symbols.Qualifier;
 import io.ballerina.compiler.api.symbols.RecordFieldSymbol;
 import io.ballerina.compiler.api.symbols.RecordTypeSymbol;
 import io.ballerina.compiler.api.symbols.ResourceMethodSymbol;
@@ -49,11 +50,15 @@ import io.ballerina.compiler.api.symbols.resourcepath.util.PathSegment;
 import io.ballerina.compiler.syntax.tree.AnnotationNode;
 import io.ballerina.compiler.syntax.tree.BasicLiteralNode;
 import io.ballerina.compiler.syntax.tree.DefaultableParameterNode;
+import io.ballerina.compiler.syntax.tree.ExpressionFunctionBodyNode;
 import io.ballerina.compiler.syntax.tree.ExpressionNode;
+import io.ballerina.compiler.syntax.tree.FieldAccessExpressionNode;
+import io.ballerina.compiler.syntax.tree.FunctionDefinitionNode;
 import io.ballerina.compiler.syntax.tree.IdentifierToken;
 import io.ballerina.compiler.syntax.tree.ListConstructorExpressionNode;
 import io.ballerina.compiler.syntax.tree.MappingConstructorExpressionNode;
 import io.ballerina.compiler.syntax.tree.MappingFieldNode;
+import io.ballerina.compiler.syntax.tree.ModulePartNode;
 import io.ballerina.compiler.syntax.tree.Node;
 import io.ballerina.compiler.syntax.tree.ObjectConstructorExpressionNode;
 import io.ballerina.compiler.syntax.tree.RecordFieldWithDefaultValueNode;
@@ -62,6 +67,9 @@ import io.ballerina.compiler.syntax.tree.SimpleNameReferenceNode;
 import io.ballerina.compiler.syntax.tree.SpecificFieldNode;
 import io.ballerina.compiler.syntax.tree.SyntaxKind;
 import io.ballerina.compiler.syntax.tree.TypeDefinitionNode;
+import io.ballerina.projects.Document;
+import io.ballerina.projects.DocumentId;
+import io.ballerina.projects.Module;
 import io.ballerina.projects.Project;
 import io.ballerina.stdlib.graphql.commons.types.DefaultDirective;
 import io.ballerina.stdlib.graphql.commons.types.Description;
@@ -87,6 +95,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.StringJoiner;
 import java.util.stream.Collectors;
 
@@ -125,6 +134,8 @@ public class SchemaGenerator {
     private static final String REASON_ARG_NAME = "reason";
     private static final String DEFAULT_VALUE = "\"\"";
     private static final String RESOLVE_REFERENCE = "resolveReference";
+    private static final String SELF = "self";
+    private static final String DEFAULT_PREFETCH_METHOD_NAME_PREFIX = "pre";
     private static final String KEY = "key";
     private static final String LIST_OPEN_BRACKET = "[";
     private static final String LIST_CLOSE_BRACKET = "]";
@@ -565,10 +576,93 @@ public class SchemaGenerator {
 
         for (MethodSymbol methodSymbol : classSymbol.methods().values()) {
             if (isResourceMethod(methodSymbol)) {
-                objectType.addField(getField((ResourceMethodSymbol) methodSymbol));
+                Field field = getField((ResourceMethodSymbol) methodSymbol);
+                if (isFieldGetter(classSymbol, (ResourceMethodSymbol) methodSymbol, field)) {
+                    field.setFieldGetter();
+                }
+                objectType.addField(field);
             }
         }
         return objectType;
+    }
+
+    // A getter returns a field of its isolated object, read through `self` with field access only, so it does no
+    // I/O. It has no parameters, annotations or default prefetch method, and returns a scalar or an enum.
+    private boolean isFieldGetter(ClassSymbol classSymbol, ResourceMethodSymbol methodSymbol, Field field) {
+        if (!classSymbol.qualifiers().contains(Qualifier.ISOLATED)
+                || !RESOURCE_FUNCTION_GET.equals(getAccessor(methodSymbol))
+                || ((PathSegmentList) methodSymbol.resourcePath()).list().size() != 1
+                || !methodSymbol.annotations().isEmpty()
+                || !methodSymbol.typeDescriptor().params().map(List::isEmpty).orElse(true)
+                || methodSymbol.typeDescriptor().restParam().isPresent()
+                || !isScalarOrEnum(field.getType())
+                || classSymbol.methods().containsKey(getDefaultPrefetchMethodName(field.getName()))) {
+            return false;
+        }
+        Optional<FunctionDefinitionNode> methodNode = getMethodNode(methodSymbol);
+        if (methodNode.isEmpty() || methodNode.get().functionBody().kind() != SyntaxKind.EXPRESSION_FUNCTION_BODY) {
+            return false;
+        }
+        ExpressionNode expression = ((ExpressionFunctionBodyNode) methodNode.get().functionBody()).expression();
+        if (expression.kind() != SyntaxKind.FIELD_ACCESS) {
+            return false;
+        }
+        while (expression.kind() == SyntaxKind.FIELD_ACCESS) {
+            expression = ((FieldAccessExpressionNode) expression).expression();
+        }
+        return expression.kind() == SyntaxKind.SIMPLE_NAME_REFERENCE
+                && SELF.equals(((SimpleNameReferenceNode) expression).name().text());
+    }
+
+    private static boolean isScalarOrEnum(Type type) {
+        Type namedType = type;
+        while (namedType.getKind() == TypeKind.NON_NULL || namedType.getKind() == TypeKind.LIST) {
+            namedType = namedType.getOfType();
+        }
+        return namedType.getKind() == TypeKind.SCALAR || namedType.getKind() == TypeKind.ENUM;
+    }
+
+    private static String getDefaultPrefetchMethodName(String fieldName) {
+        if (fieldName.isEmpty() || fieldName.charAt(0) < 'a' || fieldName.charAt(0) > 'z') {
+            return fieldName;
+        }
+        return DEFAULT_PREFETCH_METHOD_NAME_PREFIX + Character.toUpperCase(fieldName.charAt(0))
+                + fieldName.substring(1);
+    }
+
+    // Only a method of the current package has its source here.
+    private Optional<FunctionDefinitionNode> getMethodNode(ResourceMethodSymbol methodSymbol) {
+        if (methodSymbol.getLocation().isEmpty() || methodSymbol.getModule().isEmpty()) {
+            return Optional.empty();
+        }
+        String orgName = methodSymbol.getModule().get().id().orgName();
+        String moduleName = methodSymbol.getModule().get().id().moduleName();
+        if (!this.project.currentPackage().packageOrg().value().equals(orgName)) {
+            return Optional.empty();
+        }
+        String fileName = methodSymbol.getLocation().get().lineRange().fileName();
+        for (Module module : this.project.currentPackage().modules()) {
+            if (!module.descriptor().name().toString().equals(moduleName)) {
+                continue;
+            }
+            List<DocumentId> documentIds = new ArrayList<>(module.documentIds());
+            documentIds.addAll(module.testDocumentIds());
+            for (DocumentId documentId : documentIds) {
+                Document document = module.document(documentId);
+                if (!document.name().equals(fileName)) {
+                    continue;
+                }
+                ModulePartNode rootNode = document.syntaxTree().rootNode();
+                Node node = rootNode.findNode(methodSymbol.getLocation().get().textRange());
+                while (node != null && node.kind() != SyntaxKind.RESOURCE_ACCESSOR_DEFINITION) {
+                    node = node.parent();
+                }
+                if (node != null) {
+                    return Optional.of((FunctionDefinitionNode) node);
+                }
+            }
+        }
+        return Optional.empty();
     }
 
     private void getTypesFromInterface(String typeName, Type interfaceType) {

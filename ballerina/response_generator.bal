@@ -241,14 +241,25 @@ returns anydata {
         Data result = {};
         [parser:FieldNode, future<anydata>][] selectionFutures = [];
         readonly & (string|int)[] clonedPath = [...path];
+        readonly & map<boolean>? getters = self.getFieldGetters(serviceObject);
+        parser:FieldNode[] getterFields = [];
         foreach parser:SelectionNode selection in parentNode.getSelections() {
             if selection is parser:FieldNode {
+                if getters is map<boolean> {
+                    // The entry is added here so that the result keeps the order of the selections.
+                    result[selection.getAlias()] = ();
+                    if getters.hasKey(selection.getName()) {
+                        getterFields.push(selection);
+                        continue;
+                    }
+                }
                 future<anydata> 'future = start self.getResultFromObject(serviceObject, selection, clonedPath);
                 selectionFutures.push([selection, 'future]);
             } else if selection is parser:FragmentNode {
-                self.getResultForFragmentFromServiceParallely(serviceObject, selection, result, clonedPath);
+                self.getResultForFragmentFromServiceParallely(serviceObject, selection, result, clonedPath, getters);
             }
         }
+        self.resolveFieldGetters(serviceObject, getterFields, result, clonedPath);
         foreach [parser:FieldNode, future<anydata>] [selection, 'future] in selectionFutures {
             anydata|error fieldValue = wait 'future;
             if fieldValue is error {
@@ -268,22 +279,61 @@ returns anydata {
         return result;
     }
 
+    // Returns `()` when no field of the object has a getter.
+    isolated function getFieldGetters(isolated service object {} serviceObject) returns readonly & map<boolean>? {
+        if self.engine.hasFieldGetters() {
+            return self.engine.getFieldGetters(getTypeNameFromValue(serviceObject));
+        }
+        return;
+    }
+
+    // A getter does no I/O, so it runs in this strand once the other fields of the selection have started.
+    isolated function resolveFieldGetters(isolated service object {} serviceObject, parser:FieldNode[] fields,
+            Data result, readonly & (string|int)[] path) {
+        foreach parser:FieldNode selection in fields {
+            anydata|error fieldValue = trap self.getResultFromObject(serviceObject, selection, path);
+            if fieldValue is error {
+                result[selection.getAlias()] = ();
+                ErrorDetail errorDetail = {
+                    message: fieldValue.message(),
+                    locations: [selection.getLocation()],
+                    path
+                };
+                lock {
+                    self.context.addError(errorDetail);
+                }
+                continue;
+            }
+            result[selection.getAlias()] = fieldValue is ErrorDetail ? () : fieldValue;
+        }
+    }
+
     isolated function getResultForFragmentFromServiceParallely(isolated service object {} parentValue,
-            parser:FragmentNode parentNode, Data result, (string|int)[] path = []) {
+            parser:FragmentNode parentNode, Data result, (string|int)[] path, readonly & map<boolean>? getters) {
         string typeName = getTypeNameFromValue(parentValue);
         if parentNode.getOnType() != typeName && !self.isPossibleTypeOfInterface(parentNode.getOnType(), typeName) {
             return;
         }
         [parser:FieldNode, future<anydata>][] selections = [];
         readonly & (string|int)[] clonedPath = [...path];
+        parser:FieldNode[] getterFields = [];
         foreach parser:SelectionNode selection in parentNode.getSelections() {
             if selection is parser:FieldNode {
+                if getters is map<boolean> {
+                    // The entry is added here so that the result keeps the order of the selections.
+                    result[selection.getAlias()] = ();
+                    if getters.hasKey(selection.getName()) {
+                        getterFields.push(selection);
+                        continue;
+                    }
+                }
                 future<anydata> 'future = start self.getResultFromObject(parentValue, selection, clonedPath);
                 selections.push([selection, 'future]);
             } else if selection is parser:FragmentNode {
-                self.getResultForFragmentFromServiceParallely(parentValue, selection, result, clonedPath);
+                self.getResultForFragmentFromServiceParallely(parentValue, selection, result, clonedPath, getters);
             }
         }
+        self.resolveFieldGetters(parentValue, getterFields, result, clonedPath);
         foreach [parser:FieldNode, future<anydata>] [selection, 'future] in selections {
             anydata|error fieldValue = wait 'future;
             if fieldValue is error {
