@@ -331,15 +331,20 @@ isolated class Engine {
                 string prefetchMethodName = getPrefetchMethodName(serviceObject, 'field)
                     ?: getDefaultPrefetchMethodName(fieldNode.getName());
                 if self.hasPrefetchMethod(serviceObject, prefetchMethodName) {
+                    handle? observerContext = ();
                     if tracingEnabled {
-                        addTracingInfomation({
-                            context,
+                        observerContext = addTracingInformation({
                             serviceName: prefetchMethodName,
-                            operationType: 'field.getOperationType()
+                            operationType: 'field.getOperationType(),
+                            operationName: 'field.getOperationType(),
+                            resourcePath: prefetchMethodName,
+                            fileName: "engine.bal",
+                            startLine: 346,
+                            startColumn: 21
                         });
                     }
                     anydata result = self.getResultFromPrefetchMethodExecution(context, 'field, serviceObject, prefetchMethodName);
-                    stopTracing(context);
+                    stopTracing(observerContext);
                     return result;
                 }
             }
@@ -353,35 +358,51 @@ isolated class Engine {
         ResponseGenerator responseGenerator = new (self, context, fieldType, 'field.getPath(),
             'field.getCacheConfig(), childArgHashes, 'field.getCachePath()
         );
+        handle? observerContext = ();
         do {
             if interceptor is readonly & Interceptor {
                 string interceptorName = self.getInterceptorName(interceptor);
                 if tracingEnabled {
-                    addTracingInfomation({
-                        context,
+                    observerContext = addTracingInformation({
                         serviceName: interceptorName,
                         operationType: 'field.getOperationType()
                     });
                 }
                 any|error result = self.executeInterceptor(interceptor, 'field, context);
+                activateTracing(observerContext);
                 anydata response = check validateInterceptorReturnValue(fieldType, result, interceptorName);
-                stopTracing(context);
+                stopTracing(observerContext);
                 return response;
             }
             any fieldValue;
             parser:RootOperationType operationType = 'field.getOperationType();
-            if 'field.isCacheEnabled() && 'field.getOperationType() == parser:OPERATION_QUERY {
+            if 'field.isCacheEnabled() && operationType == parser:OPERATION_QUERY {
                 string cacheName = string `${'field.getName()}.cache`;
-                if tracingEnabled {
-                    addTracingInfomation({context, serviceName: cacheName, operationType});
-                }
-                addFieldMetric('field);
                 string cacheKey = 'field.getCacheKey();
                 any|error cachedValue = self.getFromCache(cacheKey);
                 if cachedValue is any {
+                    service object {}? serviceObject = 'field.getServiceObject();
+                    if serviceObject is service object {}
+                            && self.getResourceMethod(serviceObject, 'field.getResourcePath()) != () {
+                        if tracingEnabled {
+                            observerContext = addTracingInformation({
+                                serviceName: cacheName,
+                                operationType,
+                                operationName: operationType,
+                                resourcePath: 'field.getName(),
+                                fileName: "engine.bal",
+                                startLine: 383,
+                                startColumn: 17
+                            });
+                        }
+                        addFieldMetric('field);
+                    }
                     fieldValue = cachedValue;
                 } else {
-                    fieldValue = check self.getFieldValue(context, 'field, responseGenerator);
+                    any|error fieldResult;
+                    [fieldResult, observerContext] = self.getFieldValue(context, 'field, responseGenerator,
+                            cacheName);
+                    fieldValue = check fieldResult;
                     decimal maxAge = 'field.getCacheMaxAge();
                     boolean alreadyCached = 'field.isAlreadyCached();
                     if !alreadyCached && maxAge > 0d && fieldValue !is () {
@@ -389,22 +410,16 @@ isolated class Engine {
                     }
                 }
             } else {
-                if tracingEnabled {
-                    addTracingInfomation({
-                        context,
-                        serviceName: 'field.getName(),
-                        operationType
-                    });
-                }
-                addFieldMetric('field);
-                fieldValue = check self.getFieldValue(context, 'field, responseGenerator);
+                any|error fieldResult;
+                [fieldResult, observerContext] = self.getFieldValue(context, 'field, responseGenerator);
+                fieldValue = check fieldResult;
             }
             anydata response = responseGenerator.getResult(fieldValue, fieldNode);
-            stopTracing(context);
+            stopTracing(observerContext);
             return response;
         } on fail error errorValue {
             anydata result = responseGenerator.getResult(errorValue, fieldNode);
-            stopTracing(context);
+            stopTracing(observerContext, errorValue);
             return result;
         }
     }
@@ -422,24 +437,48 @@ isolated class Engine {
         return {__uuid: uuid};
     }
 
-    isolated function resolveResourceMethod(Context context, Field 'field, ResponseGenerator responseGenerator) returns any|error {
+    isolated function resolveResourceMethod(Context context, Field 'field, ResponseGenerator responseGenerator,
+            string? serviceName = ()) returns [any|error, handle?] {
         service object {}? serviceObject = 'field.getServiceObject();
         if serviceObject is service object {} {
             handle? resourceMethod = self.getResourceMethod(serviceObject, 'field.getResourcePath());
             if resourceMethod == () {
-                return self.resolveHierarchicalResource(context, 'field);
+                return [self.resolveHierarchicalResource(context, 'field), ()];
             }
-            return self.executeQueryResource(context, serviceObject, resourceMethod, 'field, responseGenerator, self.isValidationEnabled);
+            handle? observerContext = ();
+            if tracingEnabled {
+                observerContext = addTracingInformation({
+                    serviceName: serviceName ?: 'field.getName(),
+                    operationType: 'field.getOperationType()
+                });
+            }
+            addFieldMetric('field);
+            any|error result = self.executeQueryResource(context, serviceObject, resourceMethod, 'field,
+                    responseGenerator, self.isValidationEnabled);
+            activateTracing(observerContext);
+            return [result, observerContext];
         }
-        return 'field.getFieldValue();
+        return ['field.getFieldValue(), ()];
     }
 
-    isolated function resolveRemoteMethod(Context context, Field 'field, ResponseGenerator responseGenerator) returns any|error {
+    isolated function resolveRemoteMethod(Context context, Field 'field, ResponseGenerator responseGenerator,
+            string? serviceName = ()) returns [any|error, handle?] {
         service object {}? serviceObject = 'field.getServiceObject();
         if serviceObject is service object {} {
-            return self.executeMutationMethod(context, serviceObject, 'field, responseGenerator, self.isValidationEnabled);
+            handle? observerContext = ();
+            if tracingEnabled {
+                observerContext = addTracingInformation({
+                    serviceName: serviceName ?: 'field.getName(),
+                    operationType: 'field.getOperationType()
+                });
+            }
+            addFieldMetric('field);
+            any|error result = self.executeMutationMethod(context, serviceObject, 'field, responseGenerator,
+                    self.isValidationEnabled);
+            activateTracing(observerContext);
+            return [result, observerContext];
         }
-        return 'field.getFieldValue();
+        return ['field.getFieldValue(), ()];
     }
 
     isolated function resolveHierarchicalResource(Context context, Field 'field) returns anydata {
@@ -483,13 +522,14 @@ isolated class Engine {
         _ = resourcePath.pop();
     }
 
-    private isolated function getFieldValue(Context context, Field 'field, ResponseGenerator responseGenerator) returns any|error {
+    private isolated function getFieldValue(Context context, Field 'field, ResponseGenerator responseGenerator,
+            string? serviceName = ()) returns [any|error, handle?] {
         if 'field.getOperationType() == parser:OPERATION_QUERY {
-            return self.resolveResourceMethod(context, 'field, responseGenerator);
+            return self.resolveResourceMethod(context, 'field, responseGenerator, serviceName);
         } else if 'field.getOperationType() == parser:OPERATION_MUTATION {
-            return self.resolveRemoteMethod(context, 'field, responseGenerator);
+            return self.resolveRemoteMethod(context, 'field, responseGenerator, serviceName);
         }
-        return 'field.getFieldValue();
+        return ['field.getFieldValue(), ()];
     }
 
     isolated function invalidate(string path) returns error? {

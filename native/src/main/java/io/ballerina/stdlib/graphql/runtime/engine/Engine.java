@@ -35,8 +35,6 @@ import io.ballerina.runtime.api.values.BArray;
 import io.ballerina.runtime.api.values.BError;
 import io.ballerina.runtime.api.values.BObject;
 import io.ballerina.runtime.api.values.BString;
-import io.ballerina.runtime.observability.ObserveUtils;
-import io.ballerina.runtime.observability.ObserverContext;
 import io.ballerina.stdlib.graphql.commons.types.Schema;
 import io.ballerina.stdlib.graphql.runtime.exception.ConstraintValidationException;
 import io.ballerina.stdlib.graphql.runtime.exception.IdTypeInputValidationException;
@@ -54,7 +52,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import static io.ballerina.runtime.observability.ObservabilityConstants.KEY_OBSERVER_CONTEXT;
 import static io.ballerina.stdlib.graphql.commons.utils.TypeUtils.removeEscapeCharacter;
 import static io.ballerina.stdlib.graphql.runtime.engine.ArgumentHandler.getEffectiveType;
 import static io.ballerina.stdlib.graphql.runtime.engine.EngineUtils.COLON;
@@ -398,17 +395,5 @@ public class Engine {
             return isRecordReturnType(TypeUtils.getReferredType(returnType));
         }
         return returnType.getTag() == TypeTags.RECORD_TYPE_TAG;
-    }
-
-    public static HashMap<String, Object> getPropertiesToPropagate(Environment environment, BObject context) {
-        HashMap<String, Object> properties = new HashMap<>();
-        ObserverContext observerContext = (ObserverContext) context.getNativeData(KEY_OBSERVER_CONTEXT);
-        if (observerContext == null) {
-            observerContext = ObserveUtils.getObserverContextOfCurrentFrame(environment);
-        }
-        if (observerContext != null) {
-            properties.put(KEY_OBSERVER_CONTEXT, observerContext);
-        }
-        return properties;
     }
 }

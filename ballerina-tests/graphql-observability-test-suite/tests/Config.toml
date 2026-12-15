@@ -1,0 +1,3 @@
+[ballerina.observe]
+enabled = true
+provider = "mock"
