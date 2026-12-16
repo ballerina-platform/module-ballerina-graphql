@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ## [Unreleased]
 
 ### Changed
+- [[#10106] Use One Formatting-Insensitive, Fixed-Length Cache Key for Each Cached Document](https://github.com/ballerina-platform/ballerina-library/issues/10106)
 - [[#10076] Reuse the Validated Operation of a Cached Document When Only Its Variable Values Change](https://github.com/ballerina-platform/ballerina-library/issues/10076)
 
 ### Fixed
