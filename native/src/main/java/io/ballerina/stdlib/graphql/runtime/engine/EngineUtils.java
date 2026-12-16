@@ -205,12 +205,24 @@ public class EngineUtils {
         return StringUtils.fromString("");
     }
 
+    /**
+     * Standardizes a document so that it stays the same when only its white space, commas, comments or line endings
+     * change. String and block string values are kept as they are.
+     *
+     * @param document the document text
+     * @return the standardized document
+     */
     public static BString getStandardizeDocument(BString document) {
         return StringUtils.fromString(standardizeDocument(document.getValue()).toString());
     }
 
-    // A SHA-256 digest of the standardized document keeps every cache key at 43 characters, however large the
-    // document is, and a crafted collision between two different documents is not feasible.
+    /**
+     * Generates the document cache key. A SHA-256 digest keeps every key at 43 characters however large the document
+     * is, and a crafted collision between two different documents is not feasible.
+     *
+     * @param document the document text
+     * @return the cache key, which is the same for documents that differ only in formatting
+     */
     public static BString getDocumentCacheKey(BString document) {
         StringBuilder standardized = standardizeDocument(document.getValue());
         try {
