@@ -113,6 +113,29 @@ isolated function testCachedDocumentWithEmptyOperationName() returns error? {
 }
 
 @test:Config {
+    groups: ["document_cache"]
+}
+isolated function testCachedDocumentWithUnknownOperationName() returns error? {
+    string document = "query X($id: Int!) { book(id: $id) { id } }";
+    // Each request's text and operation name, joined by a new line, give the same string.
+    string unknownName = "#c\nX";
+    json actualPayload = check common:getJsonPayloadFromService(DOCUMENT_CACHE_URL, document + "\n#c", {id: 1},
+        operationName = "X");
+    common:assertJsonValuesWithOrder(actualPayload, {data: {book: {id: 1}}});
+    actualPayload = check common:getJsonPayloadFromService(DOCUMENT_CACHE_URL, document, {id: 1},
+        operationName = unknownName);
+    json expectedPayload = {
+        errors: [
+            {
+                message: string `Unknown operation named "${unknownName}".`,
+                locations: []
+            }
+        ]
+    };
+    common:assertJsonValuesWithOrder(actualPayload, expectedPayload);
+}
+
+@test:Config {
     groups: ["document_cache"],
     dataProvider: dataProviderCachedDocumentVariables
 }

@@ -41,8 +41,12 @@ import io.ballerina.stdlib.graphql.commons.utils.SdlSchemaStringGenerator;
 import io.ballerina.stdlib.graphql.runtime.engine.meta.Resource;
 import io.ballerina.stdlib.graphql.runtime.engine.meta.ServiceAnalyzer;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Base64;
 import java.util.Map;
 
 import static io.ballerina.runtime.api.types.TypeTags.SERVICE_TAG;
@@ -199,6 +203,97 @@ public class EngineUtils {
             return StringUtils.fromString(bValue.getType().getName());
         }
         return StringUtils.fromString("");
+    }
+
+    public static BString getStandardizeDocument(BString document) {
+        return StringUtils.fromString(standardizeDocument(document.getValue()).toString());
+    }
+
+    // A SHA-256 digest of the standardized document keeps every cache key at 43 characters, however large the
+    // document is, and a crafted collision between two different documents is not feasible.
+    public static BString getDocumentCacheKey(BString document) {
+        StringBuilder standardized = standardizeDocument(document.getValue());
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(standardized.toString().getBytes(StandardCharsets.UTF_8));
+            return StringUtils.fromString(Base64.getUrlEncoder().withoutPadding().encodeToString(digest));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is not available", e);
+        }
+    }
+
+    private static StringBuilder standardizeDocument(String text) {
+        int length = text.length();
+        StringBuilder builder = new StringBuilder(length);
+        char previous = 0;
+        boolean afterIgnoredText = false;
+        int index = 0;
+        while (index < length) {
+            char current = text.charAt(index);
+            if (current == '#') {
+                while (index < length && text.charAt(index) != '\n' && text.charAt(index) != '\r') {
+                    index++;
+                }
+                afterIgnoredText = true;
+            } else if (current == ' ' || current == '\t' || current == '\n' || current == '\r' || current == ',') {
+                index++;
+                afterIgnoredText = true;
+            } else {
+                // A comma takes the place of the ignored text between two tokens that would otherwise run together.
+                if (afterIgnoredText && needsSeparator(previous, current)) {
+                    builder.append(',');
+                }
+                afterIgnoredText = false;
+                if (current == '"') {
+                    int end = getStringEnd(text, index);
+                    builder.append(text, index, end);
+                    index = end;
+                } else {
+                    builder.append(current);
+                    index++;
+                }
+                previous = builder.charAt(builder.length() - 1);
+            }
+        }
+        return builder;
+    }
+
+    private static int getStringEnd(String text, int start) {
+        int length = text.length();
+        if (isTripleQuote(text, start)) {
+            int index = start + 3;
+            while (index < length) {
+                if (isTripleQuote(text, index)) {
+                    return index + 3;
+                }
+                // An escaped triple quote does not end a block string.
+                index += text.charAt(index) == '\\' && isTripleQuote(text, index + 1) ? 4 : 1;
+            }
+            return length;
+        }
+        int index = start + 1;
+        while (index < length) {
+            char current = text.charAt(index);
+            if (current == '"') {
+                return index + 1;
+            }
+            index += current == '\\' ? 2 : 1;
+        }
+        return length;
+    }
+
+    private static boolean isTripleQuote(String text, int index) {
+        return index + 2 < text.length() && text.charAt(index) == '"' && text.charAt(index + 1) == '"'
+                && text.charAt(index + 2) == '"';
+    }
+
+    private static boolean needsSeparator(char previous, char next) {
+        return (isNameOrNumber(previous) || previous == '"' || previous == ']' || previous == '}')
+                && (isNameOrNumber(next) || next == '"');
+    }
+
+    private static boolean isNameOrNumber(char c) {
+        return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || c == '_' || (c >= 'a' && c <= 'z');
     }
 
     public static boolean isRecordWithNoOptionalFields(Object value) {

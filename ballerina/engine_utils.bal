@@ -17,7 +17,6 @@
 import graphql.parser;
 
 import ballerina/cache;
-import ballerina/crypto;
 import ballerina/jballerina.java;
 
 isolated function getOutputObjectFromErrorDetail(ErrorDetail|ErrorDetail[] errorDetail) returns OutputObject {
@@ -159,100 +158,28 @@ isolated function initDocumentCacheTable(DocumentCacheConfig? documentCacheConfi
     return;
 }
 
-isolated function generateDocumentCacheKey(string document) returns string {
-    string standardizeDocument = getStandardizeDocument(document);
-    byte[] hash = crypto:hashMd5(standardizeDocument.toBytes());
-    return hash.toBase64();
+// The key is a SHA-256 digest of the standardized document, so it has a fixed length however large the document is.
+// It stays the same when only the formatting changes, and differs for any other change.
+isolated function generateDocumentCacheKey(string document) returns string = @java:Method {
+    'class: "io.ballerina.stdlib.graphql.runtime.engine.EngineUtils",
+    name: "getDocumentCacheKey"
+} external;
+
+isolated function parseDocument(string documentString) returns ParseResult|OutputObject {
+    parser:Parser parser = new (documentString);
+    parser:DocumentNode|parser:Error parseResult = parser.parse();
+    if parseResult is parser:DocumentNode {
+        return {document: parseResult, validationErrors: parser.getErrors()};
+    }
+    ErrorDetail errorDetail = getErrorDetailFromError(<parser:Error>parseResult);
+    return getOutputObjectFromErrorDetail(errorDetail);
 }
 
-isolated function getStandardizeDocument(string document) returns string {
-    int[] codePoints = document.toCodePointInts();
-    string[] segments = [];
-    int previousCodePoint = -1;
-    boolean isAfterIgnoredText = false;
-    int index = 0;
-    while index < codePoints.length() {
-        int codePoint = codePoints[index];
-        if codePoint == HASH_CODE_POINT {
-            index = getCommentEnd(codePoints, index);
-            isAfterIgnoredText = true;
-        } else if isWhiteSpaceOrLineTerminator(codePoint) {
-            index += 1;
-            isAfterIgnoredText = true;
-        } else {
-            // White space and comments are dropped. A comma takes their place after a name, number, string, `}` or
-            // `]` when a name, number or string follows, so no two tokens run together.
-            if isAfterIgnoredText && needsSeparator(previousCodePoint, codePoint) {
-                segments.push(",");
-            }
-            int segmentEnd = getSegmentEnd(codePoints, index);
-            segments.push(document.substring(index, segmentEnd));
-            previousCodePoint = codePoints[segmentEnd - 1];
-            isAfterIgnoredText = false;
-            index = segmentEnd;
-        }
-    }
-    return string:'join("", ...segments);
-}
-
-isolated function getCommentEnd(int[] codePoints, int startIndex) returns int {
-    int index = startIndex;
-    while index < codePoints.length() && !isLineTerminator(codePoints[index]) {
-        index += 1;
-    }
-    return index;
-}
-
-isolated function getSegmentEnd(int[] codePoints, int startIndex) returns int {
-    int index = startIndex;
-    while index < codePoints.length() && codePoints[index] != HASH_CODE_POINT
-        && !isWhiteSpaceOrLineTerminator(codePoints[index]) {
-        index = codePoints[index] == QUOTE_CODE_POINT ? getStringEnd(codePoints, index) : index + 1;
-    }
-    return index;
-}
-
-isolated function getStringEnd(int[] codePoints, int startIndex) returns int {
-    if isTripleQuote(codePoints, startIndex) {
-        int index = startIndex + 3;
-        while index < codePoints.length() {
-            if isTripleQuote(codePoints, index) {
-                return index + 3;
-            }
-            // An escaped triple quote does not end a block string.
-            index += codePoints[index] == BACKSLASH_CODE_POINT && isTripleQuote(codePoints, index + 1) ? 4 : 1;
-        }
-        return codePoints.length();
-    }
-    int index = startIndex + 1;
-    while index < codePoints.length() {
-        int codePoint = codePoints[index];
-        if codePoint == QUOTE_CODE_POINT {
-            return index + 1;
-        }
-        index += codePoint == BACKSLASH_CODE_POINT ? 2 : 1;
-    }
-    return codePoints.length();
-}
-
-isolated function isTripleQuote(int[] codePoints, int index) returns boolean =>
-    index + 2 < codePoints.length() && codePoints[index] == QUOTE_CODE_POINT
-        && codePoints[index + 1] == QUOTE_CODE_POINT && codePoints[index + 2] == QUOTE_CODE_POINT;
-
-isolated function needsSeparator(int previousCodePoint, int nextCodePoint) returns boolean =>
-    (isNameOrNumberCodePoint(previousCodePoint)
-        || previousCodePoint is QUOTE_CODE_POINT|CLOSE_BRACKET_CODE_POINT|CLOSE_BRACE_CODE_POINT)
-    && (isNameOrNumberCodePoint(nextCodePoint) || nextCodePoint == QUOTE_CODE_POINT);
-
-isolated function isNameOrNumberCodePoint(int codePoint) returns boolean =>
-    (codePoint >= 48 && codePoint <= 57) || (codePoint >= 65 && codePoint <= 90) || codePoint == 95
-        || (codePoint >= 97 && codePoint <= 122);
-
-isolated function isWhiteSpaceOrLineTerminator(int codePoint) returns boolean =>
-    codePoint is TAB_CODE_POINT|SPACE_CODE_POINT || isLineTerminator(codePoint);
-
-isolated function isLineTerminator(int codePoint) returns boolean =>
-    codePoint is LINE_FEED_CODE_POINT|CARRIAGE_RETURN_CODE_POINT;
+// Returns a form of the document that stays the same when only its white space, commas, comments or line endings
+// change. String and block string values are kept as they are.
+isolated function getStandardizeDocument(string document) returns string = @java:Method {
+    'class: "io.ballerina.stdlib.graphql.runtime.engine.EngineUtils"
+} external;
 
 isolated function hasRecordReturnType(service object {} serviceObject, string[] path)
     returns boolean = @java:Method {

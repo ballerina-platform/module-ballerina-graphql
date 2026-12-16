@@ -15,6 +15,7 @@
 // under the License.
 import graphql.parser;
 
+import ballerina/cache;
 import ballerina/test;
 
 @test:Config {
@@ -128,4 +129,94 @@ function dataProviderDocumentCacheUtilsWithAdjacentTokens() returns string[][] {
             "{joined(first:\"\"\"a\\\"\"\" b\"\"\",second:\"x\")}"
         ]
     ];
+}
+
+@test:Config {
+    groups: ["document_cache"],
+    dataProvider: dataProviderEquivalentDocuments
+}
+function testEquivalentDocumentsHaveSameCacheKey(string first, string second) {
+    test:assertEquals(generateDocumentCacheKey(first), generateDocumentCacheKey(second));
+}
+
+function dataProviderEquivalentDocuments() returns string[][] {
+    return [
+        ["{ a b c }", "{a,b,c}"],
+        ["{ a b c }", "{a\tb\nc}"],
+        ["{ a b c }", "{ a , , b ,\r\n c , }"],
+        ["{ a b c }", "{ a # note, \"x\" #\n b # another\r c }"],
+        ["{ a b }", "{ a b } # trailing comment"],
+        ["{ a b }", "# leading comment\n{ a b }"],
+        ["{ a(x: \"p q\") }", "{ a ( x : \"p q\" ) }"],
+        ["{ a(x: [1 2]) }", "{ a(x: [1, 2]) }"],
+        ["{ a(x: \"#c, d\") }", "{\n  a(x: \"#c, d\") # real comment\n}"],
+        ["{ a(x: \"\"\"b  # c, d\"\"\") }", "{\n a(x:\"\"\"b  # c, d\"\"\")\n}"],
+        ["query Q($id: Int!) { book(id: $id) { id } }", "query Q ( $id : Int! ) { book ( id : $id ) { id } }"]
+    ];
+}
+
+@test:Config {
+    groups: ["document_cache"],
+    dataProvider: dataProviderDifferentDocuments
+}
+function testDifferentDocumentsHaveDifferentCacheKeys(string first, string second) {
+    test:assertNotEquals(generateDocumentCacheKey(first), generateDocumentCacheKey(second));
+}
+
+function dataProviderDifferentDocuments() returns string[][] {
+    return [
+        ["{ a b }", "{ ab }"],
+        ["{ a(x: [1 2]) }", "{ a(x: [12]) }"],
+        ["{ a(x: \"p q\") }", "{ a(x: \"pq\") }"],
+        ["{ a(x: \"p  q\") }", "{ a(x: \"p q\") }"],
+        ["{ a(x: \"p,q\") }", "{ a(x: \"pq\") }"],
+        ["{ a(x: \"p,q\") }", "{ a(x: \"p, q\") }"],
+        ["{ a(x: \"#p\") }", "{ a(x: \"\") }"],
+        ["{ a(x: \"p #q\") }", "{ a(x: \"p \") }"],
+        ["{ a(x: \"p\") }", "{ a(x: \"q\") }"],
+        ["{ a(x: \"-STRING-\") }", "{ a(x: \"\") }"],
+        ["{ a(x: \"-STRING-1\") }", "{ a(x: \"-STRING-2\") }"],
+        ["{ a(x: \"a\", y: \"b\") }", "{ a(x: \"a, y: \", y: \"b\") }"],
+        ["{ a(x: \"\") b }", "{ a(x: \"\" b) }"],
+        ["{ a(x: \"\"\"p q\"\"\") }", "{ a(x: \"\"\"p  q\"\"\") }"],
+        ["{ a(x: \"\"\"p\"\"\") }", "{ a(x: \"p\") }"],
+        ["{ a(x: \"\"\"p\\\"\"\" q\"\"\") }", "{ a(x: \"\"\"p\"\"\" q\"\"\"\") }"],
+        ["{ a(x: \"p\\\"q\") }", "{ a(x: \"p\\\" q\") }"],
+        ["{ a(x: \"p\\\\\") b }", "{ a(x: \"p\\\\\" b) }"],
+        ["{ a(x: \"p\") }", "{ a(x: \"P\") }"],
+        ["{ a b }", "{ b a }"]
+    ];
+}
+
+@test:Config {
+    groups: ["document_cache"]
+}
+function testDistinctDocumentsTakeOneCacheEntryEach() returns error? {
+    int count = 8;
+    cache:Cache? documentCache = initDocumentCacheTable({enabled: true, maxSize: count});
+    cache:Cache cache = <cache:Cache>documentCache;
+    foreach int i in 0 ..< count {
+        // Each document is stored once, whatever its formatting.
+        foreach string document in [string `{ field${i} }`, string `{  field${i}  # comment${i}
+        }`, string `{,field${i},}`] {
+            string key = generateDocumentCacheKey(document);
+            if !cache.hasKey(key) {
+                check cache.put(key, i);
+            }
+        }
+    }
+    test:assertEquals(cache.size(), count);
+    foreach int i in 0 ..< count {
+        test:assertEquals(check cache.get(generateDocumentCacheKey(string `{field${i}}`)), i);
+    }
+}
+
+@test:Config {
+    groups: ["document_cache", "unit"]
+}
+isolated function testDocumentCacheKeyHasFixedLength() {
+    string small = "{ a }";
+    string large = "{ " + string:'join(" ", ...from int i in 0 ..< 20000 select string `field${i}`) + " }";
+    test:assertEquals(generateDocumentCacheKey(small).length(), 43);
+    test:assertEquals(generateDocumentCacheKey(large).length(), 43);
 }
