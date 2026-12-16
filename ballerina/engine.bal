@@ -136,8 +136,6 @@ isolated class Engine {
         }
 
         string? cacheKey = result.cacheKey;
-        // A name's length in front keeps the key unambiguous, since a document's text can hold any character. A key
-        // without a name starts with `-`.
         string? operationKey = cacheKey is string
             ? (operationName is string ? string `${operationName.length()}:${operationName}${cacheKey}` : "-" + cacheKey)
             : ();

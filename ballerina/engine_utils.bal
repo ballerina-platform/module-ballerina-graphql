@@ -158,8 +158,6 @@ isolated function initDocumentCacheTable(DocumentCacheConfig? documentCacheConfi
     return;
 }
 
-// The key is a SHA-256 digest of the standardized document, so it has a fixed length however large the document is.
-// It stays the same when only the formatting changes, and differs for any other change.
 isolated function generateDocumentCacheKey(string document) returns string = @java:Method {
     'class: "io.ballerina.stdlib.graphql.runtime.engine.EngineUtils",
     name: "getDocumentCacheKey"
@@ -175,8 +173,6 @@ isolated function parseDocument(string documentString) returns ParseResult|Outpu
     return getOutputObjectFromErrorDetail(errorDetail);
 }
 
-// Returns a form of the document that stays the same when only its white space, commas, comments or line endings
-// change. String and block string values are kept as they are.
 isolated function getStandardizeDocument(string document) returns string = @java:Method {
     'class: "io.ballerina.stdlib.graphql.runtime.engine.EngineUtils"
 } external;

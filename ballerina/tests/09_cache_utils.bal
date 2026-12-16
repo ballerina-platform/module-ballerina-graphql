@@ -196,7 +196,6 @@ function testDistinctDocumentsTakeOneCacheEntryEach() returns error? {
     cache:Cache? documentCache = initDocumentCacheTable({enabled: true, maxSize: count});
     cache:Cache cache = <cache:Cache>documentCache;
     foreach int i in 0 ..< count {
-        // Each document is stored once, whatever its formatting.
         foreach string document in [string `{ field${i} }`, string `{  field${i}  # comment${i}
         }`, string `{,field${i},}`] {
             string key = generateDocumentCacheKey(document);
