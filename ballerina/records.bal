@@ -380,6 +380,14 @@ enum __DirectiveLocation {
 type ParseResult record {|
     parser:DocumentNode document;
     ErrorDetail[] validationErrors;
+    string? cacheKey = ();
+|};
+
+// A validated operation, and the kind of value of each of its variables, for which the operation can be reused with
+// other values.
+type PreparedOperation readonly & record {|
+    parser:OperationNode operation;
+    map<parser:ArgumentType> variables;
 |};
 
 type PlaceholderNode record {|

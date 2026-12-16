@@ -7,6 +7,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### Changed
+- [[#10076] Reuse the Validated Operation of a Cached Document When Only Its Variable Values Change](https://github.com/ballerina-platform/ballerina-library/issues/10076)
+
 ### Fixed
 - [[#9913] Fix `Field.getSubfields()` and `Field.getSubfieldNames()` Returning Fields of Sibling Selections When a Fragment Is Present](https://github.com/ballerina-platform/ballerina-library/issues/9913)
 - [[#9935] Keep Enum Values in Declaration Order in the Generated Schema](https://github.com/ballerina-platform/ballerina-library/issues/9935)
