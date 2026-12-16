@@ -405,6 +405,74 @@ function testValidationAndResolverErrorTracing() returns error? {
     test:assertEquals(getNewSpans("positiveValue", constraintFieldBefore).length(), 1);
 }
 
+function assertConcurrentSpanTrees(mockextension:Span[] docSpans, mockextension:Span[] parentSpans,
+        mockextension:Span[] childSpans, mockextension:Span[] idSpans, int requestCount) {
+    map<mockextension:Span> executionBySpanId = {};
+    foreach mockextension:Span span in docSpans {
+        if span.operationName == "execution" {
+            executionBySpanId[span.spanId] = span;
+        }
+    }
+    test:assertEquals(executionBySpanId.length(), requestCount);
+    test:assertEquals(parentSpans.length(), requestCount);
+    test:assertEquals(childSpans.length(), requestCount);
+    test:assertEquals(idSpans.length(), requestCount * 2);
+
+    map<mockextension:Span> parentByExecutionId = {};
+    map<mockextension:Span> parentBySpanId = {};
+    foreach mockextension:Span parentSpan in parentSpans {
+        mockextension:Span? executionSpan = executionBySpanId[parentSpan.parentId];
+        test:assertTrue(executionSpan is mockextension:Span,
+                "Expected parent span to attach to a concurrent execution span");
+        test:assertFalse(parentByExecutionId.hasKey(parentSpan.parentId),
+                "Expected one parent span per execution span");
+        if executionSpan is mockextension:Span {
+            test:assertEquals(parentSpan.traceId, executionSpan.traceId);
+        }
+        parentByExecutionId[parentSpan.parentId] = parentSpan;
+        parentBySpanId[parentSpan.spanId] = parentSpan;
+    }
+    test:assertEquals(parentByExecutionId.length(), requestCount);
+
+    map<mockextension:Span> childByParentId = {};
+    map<mockextension:Span> childBySpanId = {};
+    foreach mockextension:Span childSpan in childSpans {
+        mockextension:Span? parentSpan = parentBySpanId[childSpan.parentId];
+        test:assertTrue(parentSpan is mockextension:Span,
+                "Expected child span to attach to a concurrent parent span");
+        test:assertFalse(childByParentId.hasKey(childSpan.parentId),
+                "Expected one child span per parent span");
+        if parentSpan is mockextension:Span {
+            test:assertEquals(childSpan.traceId, parentSpan.traceId);
+        }
+        childByParentId[childSpan.parentId] = childSpan;
+        childBySpanId[childSpan.spanId] = childSpan;
+    }
+    test:assertEquals(childByParentId.length(), requestCount);
+
+    map<int> idCountByParentSpanId = {};
+    map<int> idCountByChildSpanId = {};
+    foreach mockextension:Span idSpan in idSpans {
+        mockextension:Span? parentSpan = parentBySpanId[idSpan.parentId];
+        mockextension:Span? childSpan = childBySpanId[idSpan.parentId];
+        if parentSpan is mockextension:Span {
+            test:assertEquals(idSpan.traceId, parentSpan.traceId);
+            idCountByParentSpanId[idSpan.parentId] = (idCountByParentSpanId[idSpan.parentId] ?: 0) + 1;
+        } else if childSpan is mockextension:Span {
+            test:assertEquals(idSpan.traceId, childSpan.traceId);
+            idCountByChildSpanId[idSpan.parentId] = (idCountByChildSpanId[idSpan.parentId] ?: 0) + 1;
+        } else {
+            test:assertFail("Expected id span to attach to a concurrent parent or child span");
+        }
+    }
+    foreach mockextension:Span parentSpan in parentSpans {
+        test:assertEquals(idCountByParentSpanId[parentSpan.spanId] ?: 0, 1);
+    }
+    foreach mockextension:Span childSpan in childSpans {
+        test:assertEquals(idCountByChildSpanId[childSpan.spanId] ?: 0, 1);
+    }
+}
+
 @test:Config {
     dependsOn: [
         testParallelNestedIsolatedFieldsTracing,
@@ -418,8 +486,14 @@ function testValidationAndResolverErrorTracing() returns error? {
     ]
 }
 function testConcurrentRequestsAndMetrics() returns error? {
+    int requestCount = 10;
+    int docBefore = mockextension:getFinishedSpans("graphql:Document").length();
+    int parentBefore = mockextension:getFinishedSpans("parent").length();
+    int childBefore = mockextension:getFinishedSpans("child").length();
+    int idBefore = mockextension:getFinishedSpans("id").length();
+
     future<json|error>[] futures = [];
-    foreach int i in 0 ..< 10 {
+    foreach int i in 0 ..< requestCount {
         future<json|error> requestFuture = start common:getJsonPayloadFromService(OBSERVABILITY_URL,
                 "{ parent { id child { id } } }");
         futures.push(requestFuture);
@@ -428,6 +502,14 @@ function testConcurrentRequestsAndMetrics() returns error? {
         json response = check wait requestFuture;
         test:assertEquals(response, {data: {parent: {id: 1, child: {id: 1}}}});
     }
+
+    assertConcurrentSpanTrees(
+            getNewSpans("graphql:Document", docBefore),
+            getNewSpans("parent", parentBefore),
+            getNewSpans("child", childBefore),
+            getNewSpans("id", idBefore),
+            requestCount
+    );
 
     mockextension:Metrics metrics = mockextension:getMetrics();
     assertCounterExistsWithTag(metrics, "requests_total", "graphql_service_operation_type", "query");
