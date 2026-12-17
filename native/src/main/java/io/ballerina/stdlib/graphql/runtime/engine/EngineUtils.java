@@ -300,8 +300,7 @@ public class EngineUtils {
     }
 
     private static boolean needsSeparator(char previous, char next) {
-        return (isNameOrNumber(previous) || previous == '"' || previous == ']' || previous == '}')
-                && (isNameOrNumber(next) || next == '"');
+        return (isNameOrNumber(previous) && isNameOrNumber(next)) || (previous == '"' && next == '"');
     }
 
     private static boolean isNameOrNumber(char c) {

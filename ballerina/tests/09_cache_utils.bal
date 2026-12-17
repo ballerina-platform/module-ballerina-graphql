@@ -118,15 +118,15 @@ function dataProviderDocumentCacheUtilsWithAdjacentTokens() returns string[][] {
         ["{ thing { a bc } }", "{thing{a,bc}}"],
         ["{ books(ids: [1 2]) { id } }", "{books(ids:[1,2]){id}}"],
         ["{ books(ids: [12]) { id } }", "{books(ids:[12]){id}}"],
-        ["{ # \"x\"\n joined(first: \"p\", second: \"q\") }", "{joined(first:\"p\",second:\"q\")}"],
-        ["{ joined(first: \"x\", second: \"p\") }", "{joined(first:\"x\",second:\"p\")}"],
+        ["{ # \"x\"\n joined(first: \"p\", second: \"q\") }", "{joined(first:\"p\"second:\"q\")}"],
+        ["{ joined(first: \"x\", second: \"p\") }", "{joined(first:\"x\"second:\"p\")}"],
         ["{ names(values: [\"\" \"x\" \"\" \"\"]) }", "{names(values:[\"\",\"x\",\"\",\"\"])}"],
         ["{ names(values: [\"\"\"x\"\"\" \"\"]) }", "{names(values:[\"\"\"x\"\"\",\"\"])}"],
         ["{ joined(first: \"p\nq\") }", "{joined(first:\"p\nq\")}"],
-        ["{ joined(first: \"a\\\"b\" , second: \"x\") }", "{joined(first:\"a\\\"b\",second:\"x\")}"],
+        ["{ joined(first: \"a\\\"b\" , second: \"x\") }", "{joined(first:\"a\\\"b\"second:\"x\")}"],
         [
             "{ joined(first: \"\"\"a\\\"\"\" b\"\"\" , second: \"x\") }",
-            "{joined(first:\"\"\"a\\\"\"\" b\"\"\",second:\"x\")}"
+            "{joined(first:\"\"\"a\\\"\"\" b\"\"\"second:\"x\")}"
         ]
     ];
 }
@@ -142,6 +142,10 @@ function testEquivalentDocumentsHaveSameCacheKey(string first, string second) {
 function dataProviderEquivalentDocuments() returns string[][] {
     return [
         ["{ a b c }", "{a,b,c}"],
+        ["{ a { x } b }", "{ a { x }b }"],
+        ["{ a { x } b }", "{a{x}b}"],
+        ["{ books(ids: [1] first: 2) }", "{ books(ids: [1]first: 2) }"],
+        ["{ a(x: \"p\" y: 1) }", "{ a(x: \"p\"y: 1) }"],
         ["{ a b c }", "{a\tb\nc}"],
         ["{ a b c }", "{ a , , b ,\r\n c , }"],
         ["{ a b c }", "{ a # note, \"x\" #\n b # another\r c }"],
