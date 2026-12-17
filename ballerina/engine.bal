@@ -137,7 +137,8 @@ isolated class Engine {
 
         string? cacheKey = result.cacheKey;
         string? operationKey = cacheKey is string
-            ? cacheKey + (operationName is string ? "\nname:" + operationName : "\nnone") : ();
+            ? (operationName is string ? string `${operationName.length()}:${operationName}${cacheKey}` : "-" + cacheKey)
+            : ();
         PreparedOperation|boolean? preparedOperation = ();
         if operationKey is string {
             lock {
@@ -209,29 +210,28 @@ isolated class Engine {
         return responseFormatter.getCoercedOutputObject(outputObject, modifiedOperationNode);
     }
 
+    isolated function cacheDocument(string key, parser:DocumentNode document) {
+        error? cacheStatus = self.addToDocumentCache(key, document);
+        if cacheStatus is error {
+            log:printError("Failed to cache the document.", cacheStatus);
+        }
+    }
+
     isolated function parse(string documentString) returns ParseResult|OutputObject {
-        string? cacheKey = self.isDocumentCachingEnabled ? generateDocumentCacheKey(documentString) : ();
-        if cacheKey is string {
-            any|error result = self.getFromDocumentCache(cacheKey);
-            if result is parser:DocumentNode {
-                return {document: result, validationErrors: [], cacheKey};
-            }
+        if !self.isDocumentCachingEnabled {
+            return parseDocument(documentString);
         }
-        parser:Parser parser = new (documentString);
-        parser:DocumentNode|parser:Error parseResult = parser.parse();
-        if parseResult is parser:DocumentNode {
-            ParseResult result = {document: parseResult, validationErrors: parser.getErrors()};
-            if cacheKey is string && result.validationErrors.length() == 0 {
-                error? cacheStatus = self.addToDocumentCache(cacheKey, parseResult);
-                if cacheStatus is error {
-                    log:printError("Failed to cache the document.", cacheStatus);
-                }
-                result.cacheKey = cacheKey;
-            }
-            return result;
+        string cacheKey = generateDocumentCacheKey(documentString);
+        any|error cached = self.getFromDocumentCache(cacheKey);
+        if cached is parser:DocumentNode {
+            return {document: cached, validationErrors: [], cacheKey};
         }
-        ErrorDetail errorDetail = getErrorDetailFromError(<parser:Error>parseResult);
-        return getOutputObjectFromErrorDetail(errorDetail);
+        ParseResult|OutputObject result = parseDocument(documentString);
+        if result is ParseResult && result.validationErrors.length() == 0 {
+            self.cacheDocument(cacheKey, result.document);
+            result.cacheKey = cacheKey;
+        }
+        return result;
     }
 
     isolated function validateDocument(ParseResult parseResult, string? operationName, map<json>? variables)

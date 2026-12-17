@@ -113,6 +113,26 @@ isolated function testCachedDocumentWithEmptyOperationName() returns error? {
 }
 
 @test:Config {
+    groups: ["document_cache"]
+}
+isolated function testCachedAnonymousOperationWithUnknownOperationName() returns error? {
+    string document = "query ($id: Int!) { book(id: $id) { id } }";
+    json actualPayload = check common:getJsonPayloadFromService(DOCUMENT_CACHE_URL, document, {id: 1});
+    common:assertJsonValuesWithOrder(actualPayload, {data: {book: {id: 1}}});
+    actualPayload = check common:getJsonPayloadFromService(DOCUMENT_CACHE_URL, document, {id: 1},
+        operationName = "-");
+    json expectedPayload = {
+        errors: [
+            {
+                message: "Unknown operation named \"-\".",
+                locations: []
+            }
+        ]
+    };
+    common:assertJsonValuesWithOrder(actualPayload, expectedPayload);
+}
+
+@test:Config {
     groups: ["document_cache"],
     dataProvider: dataProviderCachedDocumentVariables
 }
