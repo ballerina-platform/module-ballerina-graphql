@@ -309,7 +309,11 @@ public class EngineUtils {
     }
 
     private static boolean needsSeparator(char previous, char next) {
-        return (isNameOrNumber(previous) && isNameOrNumber(next)) || (previous == '"' && next == '"');
+        return (isTokenCharacter(previous) && isTokenCharacter(next)) || (previous == '"' && next == '"');
+    }
+
+    private static boolean isTokenCharacter(char c) {
+        return isNameOrNumber(c) || c == '-';
     }
 
     private static boolean isNameOrNumber(char c) {

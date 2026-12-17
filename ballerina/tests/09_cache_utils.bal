@@ -142,6 +142,7 @@ function testEquivalentDocumentsHaveSameCacheKey(string first, string second) {
 function dataProviderEquivalentDocuments() returns string[][] {
     return [
         ["{ a b c }", "{a,b,c}"],
+        ["{ a(x: [1 -2]) }", "{ a(x: [1,\n-2]) }"],
         ["{ a { x } b }", "{ a { x }b }"],
         ["{ a { x } b }", "{a{x}b}"],
         ["{ books(ids: [1] first: 2) }", "{ books(ids: [1]first: 2) }"],
@@ -171,6 +172,7 @@ function dataProviderDifferentDocuments() returns string[][] {
     return [
         ["{ a b }", "{ ab }"],
         ["{ a(x: [1 2]) }", "{ a(x: [12]) }"],
+        ["{ a(x: [1 -2]) }", "{ a(x: [1-2]) }"],
         ["{ a(x: \"p q\") }", "{ a(x: \"pq\") }"],
         ["{ a(x: \"p  q\") }", "{ a(x: \"p q\") }"],
         ["{ a(x: \"p,q\") }", "{ a(x: \"pq\") }"],
