@@ -238,36 +238,45 @@ public class EngineUtils {
         int length = text.length();
         StringBuilder builder = new StringBuilder(length);
         char previous = 0;
-        boolean afterIgnoredText = false;
         int index = 0;
+        while (index < length) {
+            int tokenStart = skipIgnoredText(text, index);
+            if (tokenStart == length) {
+                break;
+            }
+            char current = text.charAt(tokenStart);
+            // A comma takes the place of the ignored text between two tokens that would otherwise run together.
+            if (tokenStart > index && needsSeparator(previous, current)) {
+                builder.append(',');
+            }
+            int tokenEnd = current == '"' ? getStringEnd(text, tokenStart) : tokenStart + 1;
+            builder.append(text, tokenStart, tokenEnd);
+            previous = text.charAt(tokenEnd - 1);
+            index = tokenEnd;
+        }
+        return builder;
+    }
+
+    private static int skipIgnoredText(String text, int start) {
+        int length = text.length();
+        int index = start;
         while (index < length) {
             char current = text.charAt(index);
             if (current == '#') {
-                while (index < length && text.charAt(index) != '\n' && text.charAt(index) != '\r') {
+                while (index < length && !isLineTerminator(text.charAt(index))) {
                     index++;
                 }
-                afterIgnoredText = true;
-            } else if (current == ' ' || current == '\t' || current == '\n' || current == '\r' || current == ',') {
+            } else if (current == ' ' || current == '\t' || current == ',' || isLineTerminator(current)) {
                 index++;
-                afterIgnoredText = true;
             } else {
-                // A comma takes the place of the ignored text between two tokens that would otherwise run together.
-                if (afterIgnoredText && needsSeparator(previous, current)) {
-                    builder.append(',');
-                }
-                afterIgnoredText = false;
-                if (current == '"') {
-                    int end = getStringEnd(text, index);
-                    builder.append(text, index, end);
-                    index = end;
-                } else {
-                    builder.append(current);
-                    index++;
-                }
-                previous = builder.charAt(builder.length() - 1);
+                break;
             }
         }
-        return builder;
+        return index;
+    }
+
+    private static boolean isLineTerminator(char c) {
+        return c == '\n' || c == '\r';
     }
 
     private static int getStringEnd(String text, int start) {
