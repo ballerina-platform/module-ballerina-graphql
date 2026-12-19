@@ -18,18 +18,17 @@ import ballerina/jballerina.java;
 import ballerina/observe;
 
 type TraceObserverContext record {|
-    Context context;
     string serviceName = "graphql:Document";
     string operationType = "Document";
     string operationName;
+    string? resourcePath = ();
     string moduleName = "graphql";
-    string fileName = "listener_utils.bal";
-    int startLine = 78;
-    int startColumn = 5;
+    string fileName;
+    int startLine;
+    int startColumn;
 |};
 
 type TraceInformation record {|
-    Context context;
     string serviceName;
     string operationType;
 |};
@@ -46,42 +45,53 @@ isolated function addObservabilityMetricsTags(string key, string value) {
     }
 }
 
-isolated function addTracingInfomation(TraceObserverContext|TraceInformation traceInformation) {
+isolated function addTracingInformation(TraceObserverContext|TraceInformation traceInformation) returns handle? {
     if !tracingEnabled {
         return;
     }
     if traceInformation is TraceObserverContext {
-        createAndStartObserverContext(traceInformation.context, traceInformation.serviceName,
-                traceInformation.operationType, traceInformation.operationName, traceInformation.moduleName,
-                traceInformation.fileName, traceInformation.startLine, traceInformation.startColumn);
-    } else {
-        createObserverContext(traceInformation.context, traceInformation.serviceName, traceInformation.operationType);
+        return createAndStartObserverContext(traceInformation.serviceName, traceInformation.operationType,
+                traceInformation.operationName, traceInformation.resourcePath ?: traceInformation.operationName,
+                traceInformation.moduleName, traceInformation.fileName, traceInformation.startLine,
+                traceInformation.startColumn);
+    }
+    return createObserverContext(traceInformation.serviceName, traceInformation.operationType);
+}
+
+isolated function activateTracing(handle? observerContext) {
+    if tracingEnabled && observerContext is handle {
+        activateObserverContext(observerContext);
     }
 }
 
-isolated function stopTracing(Context context, error? err = ()) {
-    if tracingEnabled {
+isolated function stopTracing(handle? observerContext, error? err = ()) {
+    if tracingEnabled && observerContext is handle {
         if err is () {
-            stopObserverContext(context);
+            stopObserverContext(observerContext);
         } else {
-            stopObserverContextWithError(context, err);
+            stopObserverContextWithError(observerContext, err);
         }
     }
 }
 
-isolated function createObserverContext(Context context, string serviceName, string operationType) = @java:Method {
+isolated function createObserverContext(string serviceName, string operationType) returns handle = @java:Method {
     'class: "io.ballerina.stdlib.graphql.runtime.engine.ListenerUtils"
 } external;
 
-isolated function createAndStartObserverContext(Context context, string serviceName, string operationType, string operationName,
-        string moduleName, string fileName, int startLine, int startColumn) = @java:Method {
+isolated function createAndStartObserverContext(string serviceName, string operationType, string operationName,
+        string resourcePath, string moduleName, string fileName, int startLine, int startColumn)
+        returns handle = @java:Method {
     'class: "io.ballerina.stdlib.graphql.runtime.engine.ListenerUtils"
 } external;
 
-isolated function stopObserverContext(Context context) = @java:Method {
+isolated function activateObserverContext(handle observerContext) = @java:Method {
     'class: "io.ballerina.stdlib.graphql.runtime.engine.ListenerUtils"
 } external;
 
-isolated function stopObserverContextWithError(Context context, error err) = @java:Method {
+isolated function stopObserverContext(handle observerContext) = @java:Method {
+    'class: "io.ballerina.stdlib.graphql.runtime.engine.ListenerUtils"
+} external;
+
+isolated function stopObserverContextWithError(handle observerContext, error err) = @java:Method {
     'class: "io.ballerina.stdlib.graphql.runtime.engine.ListenerUtils"
 } external;

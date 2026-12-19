@@ -38,8 +38,9 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Collectors;
 
-import static io.ballerina.runtime.observability.ObservabilityConstants.KEY_OBSERVER_CONTEXT;
 import static io.ballerina.runtime.observability.ObservabilityConstants.PROPERTY_ERROR_VALUE;
+import static io.ballerina.runtime.observability.ObservabilityConstants.TAG_KEY_ERROR;
+import static io.ballerina.runtime.observability.ObservabilityConstants.TAG_TRUE_VALUE;
 import static io.ballerina.stdlib.graphql.runtime.utils.Utils.ERROR_TYPE;
 import static io.ballerina.stdlib.graphql.runtime.utils.Utils.createError;
 
@@ -153,57 +154,83 @@ public final class ListenerUtils {
         }
     }
 
-    public static void createAndStartObserverContext(Environment environment, BObject context, BString serviceName,
-                                                     BString operationType, BString operationName, BString moduleName,
-                                                     BString fileName, int startLine, int startColumn) {
-        ObserverContext observerContext = new GraphqlObserverContext(operationName.getValue(), serviceName.getValue());
+    public static ObserverContext createAndStartObserverContext(Environment environment, BString serviceName,
+                                                                BString operationType, BString operationName,
+                                                                BString resourcePath, BString moduleName,
+                                                                BString fileName, int startLine, int startColumn) {
+        ObserverContext previousContext = ObserveUtils.getObserverContextOfCurrentFrame(environment);
+        ObserverContext parentContext = findActiveParent(previousContext);
+        ObserverContext observerContext = new GraphqlObserverContext(operationName.getValue(), serviceName.getValue(),
+                previousContext);
         observerContext.setManuallyClosed(true);
-        Object parentContext = context.getNativeData(KEY_OBSERVER_CONTEXT);
-        if (parentContext != null) {
-            observerContext.setParent((ObserverContext) parentContext);
-        } else {
-            observerContext.setParent(ObserveUtils.getObserverContextOfCurrentFrame(environment));
-        }
-        context.addNativeData(KEY_OBSERVER_CONTEXT, observerContext);
-
-        environment.setStrandLocal(KEY_OBSERVER_CONTEXT, observerContext);
+        observerContext.setParent(parentContext);
+        ObserveUtils.setObserverContextToCurrentFrame(environment, observerContext);
         ObserveUtils.startResourceObservation(environment, moduleName, fileName, startLine, startColumn, serviceName,
-                operationName, operationType, true, false);
+                resourcePath, operationType, true, false);
+        return observerContext;
     }
 
-    public static void createObserverContext(Environment environment, BObject context, BString serviceName,
-                                             BString operationType) {
-        ObserverContext observerContext = new GraphqlObserverContext(operationType.getValue(), serviceName.getValue());
+    public static ObserverContext createObserverContext(Environment environment, BString serviceName,
+                                                        BString operationType) {
+        ObserverContext previousContext = ObserveUtils.getObserverContextOfCurrentFrame(environment);
+        ObserverContext parentContext = findActiveParent(previousContext);
+        ObserverContext observerContext = new GraphqlObserverContext(operationType.getValue(), serviceName.getValue(),
+                previousContext);
         observerContext.setManuallyClosed(true);
-        Object parentContext = context.getNativeData(KEY_OBSERVER_CONTEXT);
-        if (parentContext != null) {
-            observerContext.setParent((ObserverContext) parentContext);
+        observerContext.setParent(parentContext);
+        ObserveUtils.setObserverContextToCurrentFrame(environment, observerContext);
+        return observerContext;
+    }
+
+    public static void activateObserverContext(Environment environment, Object observerContextObject) {
+        if (!(observerContextObject instanceof ObserverContext observerContext)) {
+            return;
+        }
+        if (observerContext.isStarted() && !observerContext.isFinished()) {
+            ObserveUtils.setObserverContextToCurrentFrame(environment, observerContext);
         } else {
-            observerContext.setParent(ObserveUtils.getObserverContextOfCurrentFrame(environment));
-        }
-        context.addNativeData(KEY_OBSERVER_CONTEXT, observerContext);
-
-        environment.setStrandLocal(KEY_OBSERVER_CONTEXT, observerContext);
-    }
-
-    public static void stopObserverContext(Environment environment, BObject context) {
-        ObserverContext observerContext = (ObserverContext) context.getNativeData(KEY_OBSERVER_CONTEXT);
-        if (observerContext != null && observerContext.isManuallyClosed()) {
-            ObserverContext parentContext = observerContext.getParent();
-            context.addNativeData(KEY_OBSERVER_CONTEXT, parentContext);
-            ObserveUtils.stopObservationWithContext(observerContext);
-            environment.setStrandLocal(KEY_OBSERVER_CONTEXT, parentContext);
+            ObserveUtils.setObserverContextToCurrentFrame(environment, getPreviousContext(observerContext));
         }
     }
 
-    public static void stopObserverContextWithError(Environment environment, BObject context, BError error) {
-        ObserverContext observerContext = (ObserverContext) context.getNativeData(KEY_OBSERVER_CONTEXT);
-        if (observerContext != null && observerContext.isManuallyClosed()) {
-            observerContext.addProperty(PROPERTY_ERROR_VALUE, error);
-            ObserverContext parentContext = observerContext.getParent();
-            context.addNativeData(KEY_OBSERVER_CONTEXT, parentContext);
-            ObserveUtils.stopObservationWithContext(observerContext);
-            environment.setStrandLocal(KEY_OBSERVER_CONTEXT, parentContext);
+    public static void stopObserverContext(Environment environment, Object observerContextObject) {
+        if (observerContextObject instanceof ObserverContext observerContext && observerContext.isManuallyClosed()) {
+            if (observerContext.isFinished()) {
+                return;
+            }
+            ObserverContext previousContext = getPreviousContext(observerContext);
+            if (observerContext.isStarted()) {
+                ObserveUtils.stopObservationWithContext(observerContext);
+            } else {
+                observerContext.setFinished();
+            }
+            ObserveUtils.setObserverContextToCurrentFrame(environment, previousContext);
         }
+    }
+
+    public static void stopObserverContextWithError(Environment environment, Object observerContextObject,
+                                                    BError error) {
+        if (observerContextObject instanceof ObserverContext observerContext && observerContext.isManuallyClosed()) {
+            if (observerContext.isStarted() && !observerContext.isFinished()) {
+                observerContext.addTag(TAG_KEY_ERROR, TAG_TRUE_VALUE);
+                observerContext.addProperty(PROPERTY_ERROR_VALUE, error);
+            }
+            stopObserverContext(environment, observerContext);
+        }
+    }
+
+    private static ObserverContext getPreviousContext(ObserverContext observerContext) {
+        if (observerContext instanceof GraphqlObserverContext graphqlObserverContext) {
+            return graphqlObserverContext.getPreviousContext();
+        }
+        return observerContext.getParent();
+    }
+
+    private static ObserverContext findActiveParent(ObserverContext candidate) {
+        ObserverContext current = candidate;
+        while (current != null && (current.isFinished() || current.getSpan() == null)) {
+            current = current.getParent();
+        }
+        return current;
     }
 }
