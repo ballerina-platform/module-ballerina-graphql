@@ -1619,3 +1619,41 @@ service /no_document_cache on basicListener {
 
     isolated resource function get describe(CachedBookInput book) returns string => string `${book.id}: ${book.title}`;
 }
+
+service /direct_resolvers on basicListener {
+    isolated resource function get books() returns DirectBook[] => [new (1, "Dune"), new (2, "Emma")];
+
+    isolated resource function get book() returns DirectBook => new (1, "Dune");
+
+    isolated resource function get prefetchBook() returns DirectPrefetchBook => new;
+
+    isolated resource function get hierarchicalBook() returns DirectHierarchicalBook => new;
+
+    isolated resource function get nonIsolatedBook() returns NonIsolatedDirectBook => new;
+
+    isolated resource function get greeting() returns string => "Hello";
+}
+
+@graphql:ServiceConfig {
+    interceptors: [new DirectSuffixInterceptor()]
+}
+service /direct_resolvers_with_interceptor on basicListener {
+    isolated resource function get book() returns DirectBook => new (1, "Dune");
+}
+
+service /direct_resolvers_with_field_cache on basicListener {
+    isolated resource function get holder() returns DirectCacheHolder {
+        lock {
+            return directCacheHolderKind == 1 ? new DirectCacheT1() : new DirectCacheT2();
+        }
+    }
+}
+
+@graphql:ServiceConfig {
+    cacheConfig: {
+        enabled: true
+    }
+}
+service /direct_resolvers_with_cache on basicListener {
+    isolated resource function get book() returns DirectBook => new (1, "Dune");
+}

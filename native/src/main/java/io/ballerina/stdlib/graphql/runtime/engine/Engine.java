@@ -21,8 +21,11 @@ package io.ballerina.stdlib.graphql.runtime.engine;
 import io.ballerina.runtime.api.Environment;
 import io.ballerina.runtime.api.Runtime;
 import io.ballerina.runtime.api.creators.ErrorCreator;
+import io.ballerina.runtime.api.creators.TypeCreator;
+import io.ballerina.runtime.api.creators.ValueCreator;
 import io.ballerina.runtime.api.types.IntersectionType;
 import io.ballerina.runtime.api.types.MethodType;
+import io.ballerina.runtime.api.types.PredefinedTypes;
 import io.ballerina.runtime.api.types.RemoteMethodType;
 import io.ballerina.runtime.api.types.ResourceMethodType;
 import io.ballerina.runtime.api.types.ServiceType;
@@ -33,6 +36,7 @@ import io.ballerina.runtime.api.utils.StringUtils;
 import io.ballerina.runtime.api.utils.TypeUtils;
 import io.ballerina.runtime.api.values.BArray;
 import io.ballerina.runtime.api.values.BError;
+import io.ballerina.runtime.api.values.BMap;
 import io.ballerina.runtime.api.values.BObject;
 import io.ballerina.runtime.api.values.BString;
 import io.ballerina.runtime.observability.ObserveUtils;
@@ -86,6 +90,10 @@ public class Engine {
                     return size() > MAX_CACHED_SERVICE_TYPES;
                 }
             };
+    private static final BString INTERCEPTORS_FIELD = StringUtils.fromString("interceptors");
+    private static final BString PREFETCH_METHOD_NAME_FIELD = StringUtils.fromString("prefetchMethodName");
+    private static final BString CACHE_CONFIG_FIELD = StringUtils.fromString("cacheConfig");
+    private static final String DEFAULT_PREFETCH_METHOD_NAME_PREFIX = "pre";
     private static volatile BString resourceConfigIdentifier;
 
     private Engine() {
@@ -278,6 +286,9 @@ public class Engine {
         private final Map<String, Map<List<String>, ResourceMethodType>> resourceMethods = new HashMap<>();
         private final Map<String, RemoteMethodType> remoteMethods = new HashMap<>();
         private final Set<String> methodNames = new HashSet<>();
+        private final Map<String, ResourceMethodType> directMethods = new HashMap<>();
+        // The fields that can be resolved without a field object, as a frozen Ballerina map; null when there are none.
+        private final BMap<BString, Object> directFields;
 
         private ServiceMethods(ServiceType serviceType) {
             for (ResourceMethodType resourceMethod : serviceType.getResourceMethods()) {
@@ -296,6 +307,49 @@ public class Engine {
             for (MethodType method : serviceType.getMethods()) {
                 methodNames.add(method.getName());
             }
+            Map<List<String>, ResourceMethodType> getMethods = resourceMethods.getOrDefault(GET_ACCESSOR, Map.of());
+            for (Map.Entry<List<String>, ResourceMethodType> entry : getMethods.entrySet()) {
+                if (entry.getKey().size() == 1 && isDirect(entry.getKey().get(0), entry.getValue())) {
+                    directMethods.put(entry.getKey().get(0), entry.getValue());
+                }
+            }
+            directFields = directMethods.isEmpty() ? null : createDirectFields(directMethods.keySet());
+        }
+
+        private static BMap<BString, Object> createDirectFields(Set<String> fieldNames) {
+            BMap<BString, Object> directFields = ValueCreator.createMapValue(
+                    TypeCreator.createMapType(PredefinedTypes.TYPE_BOOLEAN));
+            for (String fieldName : fieldNames) {
+                directFields.put(StringUtils.fromString(fieldName), true);
+            }
+            directFields.freezeDirect();
+            return directFields;
+        }
+
+        // Only the call itself needs the field object of a resolver with no arguments, field interceptors, field
+        // cache or prefetch method.
+        private boolean isDirect(String fieldName, ResourceMethodType method) {
+            if (method.getParameters().length > 0) {
+                return false;
+            }
+            if (method.getAnnotation(getResourceConfigIdentifier()) instanceof BMap<?, ?> config) {
+                if (config.containsKey(PREFETCH_METHOD_NAME_FIELD) || config.containsKey(CACHE_CONFIG_FIELD)) {
+                    return false;
+                }
+                Object interceptors = config.get(INTERCEPTORS_FIELD);
+                if (interceptors instanceof BArray array ? array.size() > 0 : interceptors != null) {
+                    return false;
+                }
+            }
+            return !methodNames.contains(getDefaultPrefetchMethodName(fieldName));
+        }
+
+        private static String getDefaultPrefetchMethodName(String fieldName) {
+            if (fieldName.isEmpty() || fieldName.charAt(0) < 'a' || fieldName.charAt(0) > 'z') {
+                return fieldName;
+            }
+            return DEFAULT_PREFETCH_METHOD_NAME_PREFIX + Character.toUpperCase(fieldName.charAt(0))
+                    + fieldName.substring(1);
         }
     }
 
@@ -358,6 +412,24 @@ public class Engine {
     public static boolean hasPrefetchMethod(BObject serviceObject, BString prefetchMethodName) {
         ServiceType serviceType = (ServiceType) serviceObject.getOriginalType();
         return getServiceMethods(serviceType).methodNames.contains(prefetchMethodName.getValue());
+    }
+
+    public static Object getDirectFields(BObject service) {
+        ServiceType serviceType = (ServiceType) TypeUtils.getType(service);
+        return getServiceMethods(serviceType).directFields;
+    }
+
+    public static Object executeDirectResolver(Environment environment, BObject service, BString fieldName) {
+        ServiceType serviceType = (ServiceType) TypeUtils.getType(service);
+        ResourceMethodType resourceMethod = getServiceMethods(serviceType).directMethods.get(fieldName.getValue());
+        return environment.yieldAndRun(() -> {
+            try {
+                return callResourceMethod(environment.getRuntime(), service, resourceMethod.getName(), new Object[0]);
+            } catch (BError bError) {
+                handleFailureAndExit(bError);
+            }
+            return null;
+        });
     }
 
     public static void executePrefetchMethod(Environment environment, BObject context, BObject service,
