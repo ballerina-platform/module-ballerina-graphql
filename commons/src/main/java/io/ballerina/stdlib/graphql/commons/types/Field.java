@@ -36,6 +36,7 @@ public class Field implements Serializable {
     private final String deprecationReason;
     private final Position position;
     private final List<InputValue> args;
+    private boolean isFieldGetter;
 
     public Field(String name, String description) {
         this(name, description, null, false, null, null);
@@ -66,6 +67,18 @@ public class Field implements Serializable {
 
     public String getName() {
         return this.name;
+    }
+
+    /**
+     * Marks the field as resolved by a getter: a resolver that returns a field of its isolated object, read
+     * through {@code self} with field access only.
+     */
+    public void setFieldGetter() {
+        this.isFieldGetter = true;
+    }
+
+    public boolean isFieldGetter() {
+        return this.isFieldGetter;
     }
 
     public void addArg(InputValue inputValue) {

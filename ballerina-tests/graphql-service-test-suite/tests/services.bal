@@ -1619,3 +1619,17 @@ service /no_document_cache on basicListener {
 
     isolated resource function get describe(CachedBookInput book) returns string => string `${book.id}: ${book.title}`;
 }
+
+service /field_getters on basicListener {
+    isolated resource function get books() returns GetterBook[] =>
+        [new (1, {title: "Dune", subtitle: ()}), new (2, {title: "Emma", subtitle: "A novel"})];
+
+    isolated resource function get book() returns GetterBook => new (1, {title: "Dune", subtitle: ()});
+}
+
+@graphql:ServiceConfig {
+    interceptors: [new GetterSuffixInterceptor()]
+}
+service /field_getters_with_interceptor on basicListener {
+    isolated resource function get book() returns GetterBook => new (1, {title: "Dune", subtitle: ()});
+}

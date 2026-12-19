@@ -19,15 +19,29 @@
 package io.ballerina.stdlib.graphql.compiler;
 
 import io.ballerina.projects.DiagnosticResult;
+import io.ballerina.projects.DocumentId;
+import io.ballerina.projects.Module;
 import io.ballerina.projects.ProjectEnvironmentBuilder;
 import io.ballerina.projects.directory.BuildProject;
 import io.ballerina.projects.environment.Environment;
 import io.ballerina.projects.environment.EnvironmentBuilder;
+import io.ballerina.stdlib.graphql.commons.types.Field;
+import io.ballerina.stdlib.graphql.commons.types.Schema;
+import io.ballerina.stdlib.graphql.commons.types.Type;
 import org.testng.Assert;
 import org.testng.annotations.Test;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.ObjectInputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.Base64;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * This class includes tests for Ballerina Graphql compiler plugin schema generation.
@@ -226,6 +240,39 @@ public class SchemaGenerationTest {
         String packagePath = "27_inline_service_declarations";
         DiagnosticResult diagnosticResult = getDiagnosticResult(packagePath);
         Assert.assertEquals(diagnosticResult.errorCount(), 0);
+    }
+
+    @Test
+    public void testFieldGetters() throws IOException, ClassNotFoundException {
+        Path projectDirPath = RESOURCE_DIRECTORY.resolve("29_field_getters");
+        BuildProject project = BuildProject.load(getEnvironmentBuilder(), projectDirPath);
+        DiagnosticResult diagnosticResult = project.currentPackage().runCodeGenAndModifyPlugins();
+        Assert.assertEquals(diagnosticResult.errorCount(), 0);
+        Schema schema = getGeneratedSchema(project);
+        Assert.assertEquals(getFieldGetters(schema.getType("Book")),
+                Set.of("id", "title", "subtitle", "genre", "tags"));
+        Assert.assertEquals(getFieldGetters(schema.getType("Author")), Set.of("name"));
+        Assert.assertEquals(getFieldGetters(schema.getType("Draft")), Set.of());
+        Assert.assertEquals(getFieldGetters(schema.getQueryType()), Set.of());
+    }
+
+    private static Schema getGeneratedSchema(BuildProject project) throws IOException, ClassNotFoundException {
+        Pattern schemaString = Pattern.compile("schemaString\\s*:\\s*\"([A-Za-z0-9+/=]+)\"");
+        Module module = project.currentPackage().getDefaultModule();
+        for (DocumentId documentId : module.documentIds()) {
+            Matcher matcher = schemaString.matcher(module.document(documentId).syntaxTree().toSourceCode());
+            if (matcher.find()) {
+                byte[] bytes = Base64.getDecoder().decode(matcher.group(1).getBytes(StandardCharsets.UTF_8));
+                try (ObjectInputStream inputStream = new ObjectInputStream(new ByteArrayInputStream(bytes))) {
+                    return (Schema) inputStream.readObject();
+                }
+            }
+        }
+        throw new IllegalStateException("No generated schema found");
+    }
+
+    private static Set<String> getFieldGetters(Type type) {
+        return type.getFields().stream().filter(Field::isFieldGetter).map(Field::getName).collect(Collectors.toSet());
     }
 
     private DiagnosticResult getDiagnosticResult(String path) {
