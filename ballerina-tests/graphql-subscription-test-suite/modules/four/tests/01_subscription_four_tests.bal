@@ -141,3 +141,34 @@ isolated function testInvalidWebSocketPayload() returns error? {
         + " 'graphql-transport-ws' subprotocol: Status code: 1003";
     common:validateConnectionClosureWithError(wsClient, expectedErrorMsg);
 }
+
+@test:Config {
+    groups: ["request_validation", "websocket", "subscriptions"],
+    dataProvider: dataProviderNonSubscriptionOperations
+}
+isolated function testNonSubscriptionOperationOverWebSocket(string document, string kind, int column)
+returns error? {
+    string url = "ws://localhost:9091/subscriptions";
+    websocket:ClientConfiguration config = {subProtocols: [common:GRAPHQL_TRANSPORT_WS]};
+    websocket:Client wsClient = check new (url, config);
+    check common:initiateGraphqlWsConnection(wsClient);
+    check common:sendSubscriptionMessage(wsClient, document);
+    string message = "Only the subscription operations are supported over the WebSocket connection, "
+        + string `found a ${kind} operation.`;
+    json expectedMsgPayload = {errors: [{message, locations: [{line: 1, column}]}]};
+    check common:validateErrorMessage(wsClient, expectedMsgPayload);
+
+    // The connection must remain usable for the subscriptions
+    check common:sendSubscriptionMessage(wsClient, string `subscription { refresh }`, "2");
+    check common:validateNextMessage(wsClient, {data: {refresh: "data"}}, "2");
+    check wsClient->close();
+}
+
+isolated function dataProviderNonSubscriptionOperations() returns map<[string, string, int]> {
+    return {
+        "anonymous query": ["{ name }", "query", 1],
+        "named query": ["query GetName { name }", "query", 1],
+        "schema introspection": ["{ __schema { queryType { name } } }", "query", 1],
+        "typename introspection": ["{ __typename }", "query", 1]
+    };
+}
