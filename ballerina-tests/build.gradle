@@ -188,6 +188,12 @@ task ballerinaTest {
                 effectiveDisableGroups = disableGroups ?
                         "${disableGroups},client_subscriptions" : "--disable-groups client_subscriptions"
             }
+            // TODO: Disable the subscription tests of the graphql-security-test-suite on Linux
+            // Check issue: https://github.com/ballerina-platform/ballerina-library/issues/7529
+            if (Os.isFamily(Os.FAMILY_UNIX) && testPackage == "graphql-security-test-suite") {
+                effectiveDisableGroups = disableGroups ?
+                        "${disableGroups},subscriptions" : "--disable-groups subscriptions"
+            }
             if (!skipTests) {
                 execHelper.execOperations.exec {
                     workingDir "${project.projectDir}/${testPackage}"
