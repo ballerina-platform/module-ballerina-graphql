@@ -375,6 +375,7 @@ isolated function getHttpService(Engine gqlEngine, GraphqlServiceConfig? service
 
 isolated function getWebsocketService(Engine gqlEngine, readonly & __Schema schema,
         GraphqlServiceConfig? serviceConfig) returns UpgradeService {
+    final readonly & ListenerAuthConfig[]? authConfigurations = getListenerAuthConfig(serviceConfig).cloneReadOnly();
     final ContextInit contextInitFunction = getContextInit(serviceConfig);
     UpgradeService websocketUpgradeService = @websocket:ServiceConfig {
         subProtocols: [GRAPHQL_TRANSPORT_WS],
@@ -383,6 +384,9 @@ isolated function getWebsocketService(Engine gqlEngine, readonly & __Schema sche
         isolated resource function get .(http:Request request)
         returns websocket:Service|websocket:UpgradeError|http:HeaderNotFoundError {
             _ = check request.getHeader(WS_SUB_PROTOCOL);
+            // The declarative auth is enforced before the `contextInit` function, so that the user code is not
+            // executed for the unauthenticated upgrade requests.
+            check authenticateUpgradeRequest(authConfigurations, request);
             Context context = check initContext(gqlEngine, contextInitFunction, request);
             return new WsService(gqlEngine, schema, context);
         }
