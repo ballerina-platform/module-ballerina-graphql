@@ -22,6 +22,7 @@ import io.ballerina.compiler.api.SemanticModel;
 import io.ballerina.compiler.syntax.tree.ModulePartNode;
 import io.ballerina.compiler.syntax.tree.NonTerminalNode;
 import io.ballerina.compiler.syntax.tree.SyntaxTree;
+import io.ballerina.projects.BuildOptions;
 import io.ballerina.projects.Document;
 import io.ballerina.projects.DocumentId;
 import io.ballerina.projects.Module;
@@ -60,13 +61,19 @@ public class SchemaValidatorTest {
 
     private Schema getSchema(String packagePath, LineRange position) {
         Path projectPath = RESOURCE_DIRECTORY.resolve(packagePath);
-        BuildProject project = BuildProject.load(getEnvironmentBuilder(), projectPath);
+        BuildProject project = BuildProject.load(getEnvironmentBuilder(), projectPath, getBuildOptions());
         Package currentPackage = project.currentPackage();
         SemanticModel semanticModel = getDefaultModulesSemanticModel(currentPackage);
         SyntaxTree syntaxTree = getSyntaxTree(project);
         Range range = toRange(position);
         NonTerminalNode node = findSTNode(range, syntaxTree);
         return getSchemaObject(node, semanticModel, project);
+    }
+
+    // Resolve the dependencies offline, so that the GraphQL package built from this branch is used instead of a newer
+    // GraphQL version in the Ballerina Central.
+    private static BuildOptions getBuildOptions() {
+        return BuildOptions.builder().setOffline(true).build();
     }
 
     private static ProjectEnvironmentBuilder getEnvironmentBuilder() {
