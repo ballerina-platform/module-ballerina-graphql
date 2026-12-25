@@ -28,7 +28,7 @@ isolated function handleGetRequests(Engine engine, Context context, http:Request
         string? operationName = request.getQueryParamValue(PARAM_OPERATION_NAME);
         json? variables = request.getQueryParamValue(PARAM_VARIABLES);
         if variables is map<json> || variables == () {
-            return getResponseFromQuery(engine, query, operationName, variables, context);
+            return getResponseFromQuery(engine, query, operationName, variables, context, isGetRequest = true);
         } else {
             return createResponse("Invalid format in request parameter: variables", http:STATUS_BAD_REQUEST);
         }
@@ -37,17 +37,48 @@ isolated function handleGetRequests(Engine engine, Context context, http:Request
     }
 }
 
-isolated function handlePostRequests(Engine engine, Context context, http:Request request) returns http:Response {
+isolated function handlePostRequests(Engine engine, Context context, http:Request request,
+        readonly & string[] allowedOrigins = []) returns http:Response {
     string contentType = request.getContentType();
     if contentType == CONTENT_TYPE_JSON {
         return getResponseFromJsonPayload(engine, context, request);
     } else if contentType == CONTENT_TYPE_GQL {
         return createResponse("Content-Type 'application/graphql' is not yet supported", http:STATUS_BAD_REQUEST);
     } else if contentType.includes(CONTENT_TYPE_MULTIPART_FORM_DATA) {
+        // A browser sends a multipart request to another origin without a CORS preflight request. Therefore, the
+        // origin of the request is validated here.
+        if !isFromAllowedOrigin(request, allowedOrigins) {
+            return createResponse("Multipart requests are not allowed from this origin", http:STATUS_FORBIDDEN);
+        }
         return getResponseFromMultipartPayload(engine, context, request);
     } else {
         return createResponse("Invalid 'Content-type' received", http:STATUS_BAD_REQUEST);
     }
+}
+
+isolated function isFromAllowedOrigin(http:Request request, readonly & string[] allowedOrigins) returns boolean {
+    string|http:HeaderNotFoundError fetchSite = request.getHeader(HTTP_SEC_FETCH_SITE_HEADER);
+    if fetchSite is string && (fetchSite == FETCH_SITE_SAME_ORIGIN || fetchSite == FETCH_SITE_NONE) {
+        return true;
+    }
+    string|http:HeaderNotFoundError origin = request.getHeader(HTTP_ORIGIN_HEADER);
+    if origin is http:HeaderNotFoundError {
+        // The clients other than the browsers do not send the origin
+        return fetchSite is http:HeaderNotFoundError;
+    }
+    if allowedOrigins.indexOf(ALLOW_ALL_ORIGINS) != () || allowedOrigins.indexOf(origin) != () {
+        return true;
+    }
+    if fetchSite is string {
+        return false;
+    }
+    // The browsers that do not send the `Sec-Fetch-Site` header: compare the origin against the host
+    string|http:HeaderNotFoundError host = request.getHeader(HTTP_HOST_HEADER);
+    int? schemeEnd = origin.indexOf("://");
+    if host is http:HeaderNotFoundError || schemeEnd is () {
+        return false;
+    }
+    return origin.substring(schemeEnd + 3).equalsIgnoreCaseAscii(host);
 }
 
 isolated function getResponseFromJsonPayload(Engine engine, Context context, http:Request request,
@@ -69,7 +100,7 @@ isolated function getResponseFromJsonPayload(Engine engine, Context context, htt
 }
 
 isolated function getResponseFromQuery(Engine engine, string document, string? operationName, map<json>? variables,
-        Context context, map<Upload|Upload[]> fileInfo = {}) returns http:Response {
+        Context context, map<Upload|Upload[]> fileInfo = {}, boolean isGetRequest = false) returns http:Response {
     TraceObserverContext traceObserverContext = {
         context,
         operationName: OPERATION_VALIDATION
@@ -77,7 +108,14 @@ isolated function getResponseFromQuery(Engine engine, string document, string? o
     addTracingInfomation(traceObserverContext);
     parser:OperationNode|OutputObject validationResult = engine.validate(document, operationName, variables);
     http:Response response;
-    if validationResult is parser:OperationNode {
+    if validationResult is OutputObject {
+        response = createResponse(validationResult.toJson(), http:STATUS_BAD_REQUEST);
+        stopTracing(context, error("Validation failed with error: " + validationResult.errors.toJsonString()));
+    } else if isGetRequest && validationResult.getKind() != parser:OPERATION_QUERY {
+        // Only the query operations can be executed using the HTTP GET method
+        stopTracing(context);
+        response = getMethodNotAllowedResponse(validationResult);
+    } else {
         stopTracing(context);
         context.setFileInfo(fileInfo);
         traceObserverContext = {
@@ -88,11 +126,17 @@ isolated function getResponseFromQuery(Engine engine, string document, string? o
         addTracingInfomation(traceObserverContext);
         response = getResponseFromExecution(engine, validationResult, context);
         stopTracing(context);
-    } else {
-        response = createResponse(validationResult.toJson(), http:STATUS_BAD_REQUEST);
-        stopTracing(context, error("Validation failed with error: " + validationResult.errors.toJsonString()));
     }
     stopTracing(context);
+    return response;
+}
+
+isolated function getMethodNotAllowedResponse(parser:OperationNode operationNode) returns http:Response {
+    string message = string `The ${operationNode.getKind()} operations are not allowed over the HTTP GET method. `
+        + "Use the HTTP POST method instead.";
+    ErrorDetail errorDetail = {message, locations: [operationNode.getLocation()]};
+    http:Response response = createResponse({errors: [errorDetail.toJson()]}, http:STATUS_METHOD_NOT_ALLOWED);
+    response.setHeader(HTTP_ALLOW_HEADER, http:POST);
     return response;
 }
 
@@ -246,7 +290,7 @@ isolated function validateVariablePath(map<json> variables, string receivedPath)
             int|error index = 'int:fromString(indexPart);
             if variables.hasKey(varName) && variables.get(varName) is json[] && index is int {
                 json[] arrayValue = <json[]>variables.get(varName);
-                if index < arrayValue.length() {
+                if index >= 0 && index < arrayValue.length() {
                     if arrayValue[index] == null {
                         arrayValue[index] = path;
                         variables[varName] = arrayValue;
@@ -272,20 +316,35 @@ isolated function createUploadInfoMap(map<Upload> files, map<json> variables)
     foreach string key in variables.keys() {
         json value = variables[key];
         if value is json[] {
+            // Only the lists that have files mapped to them hold uploads. The other lists are passed to the engine
+            // as they are.
+            if !hasMappedFiles(files, key, value) {
+                continue;
+            }
             Upload[] fileArray = [];
             foreach json filePath in value {
-                if filePath is string {
-                    fileArray.push(<Upload>files[filePath]);
+                if filePath is string && files.hasKey(filePath) {
+                    fileArray.push(files.get(filePath));
                 } else {
                     return createResponse("File content is missing in multipart request", http:STATUS_BAD_REQUEST);
                 }
             }
             fileInfo[key] = fileArray;
-        } else {
-            fileInfo[key] = <Upload>files[key];
+        } else if files.hasKey(key) {
+            fileInfo[key] = files.get(key);
         }
     }
     return fileInfo;
+}
+
+isolated function hasMappedFiles(map<Upload> files, string variableName, json[] values) returns boolean {
+    foreach int i in 0 ..< values.length() {
+        // A file mapped to a list item is stored under the `<variable name>.<index>` key
+        if values[i] == string `${variableName}.${i}` && files.hasKey(string `${variableName}.${i}`) {
+            return true;
+        }
+    }
+    return false;
 }
 
 isolated function forwardMultipartRequestToExecution(map<Upload|Upload[]> fileInfo, Engine engine,
@@ -306,6 +365,7 @@ isolated function getHttpService(Engine gqlEngine, GraphqlServiceConfig? service
     final readonly & ListenerAuthConfig[]? authConfigurations = getListenerAuthConfig(serviceConfig).cloneReadOnly();
     final ContextInit contextInitFunction = getContextInit(serviceConfig);
     final CorsConfig corsConfig = getCorsConfig(serviceConfig);
+    final readonly & string[] allowedOrigins = corsConfig.allowOrigins.cloneReadOnly();
 
     HttpService httpService = @http:ServiceConfig {
         cors: corsConfig
@@ -318,6 +378,7 @@ isolated function getHttpService(Engine gqlEngine, GraphqlServiceConfig? service
         private final Engine engine = gqlEngine;
         private final readonly & ListenerAuthConfig[]? authConfig = authConfigurations;
         private final ContextInit contextInit = contextInitFunction;
+        private final readonly & string[] allowedOrigins = allowedOrigins;
 
         isolated resource function get .(http:RequestContext requestContext,
                 http:Request request) returns http:Response {
@@ -345,7 +406,7 @@ isolated function getHttpService(Engine gqlEngine, GraphqlServiceConfig? service
                 if authResult is http:Response {
                     return authResult;
                 }
-                return handlePostRequests(self.engine, context, request);
+                return handlePostRequests(self.engine, context, request, self.allowedOrigins);
             } else {
                 panic error("Unsupported type found for context");
             }

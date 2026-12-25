@@ -1549,3 +1549,20 @@ service /error_extensions on basicListener {
         return error graphql:ServiceError(message, message = message, extensions = {code: "CONFLICT", title});
     }
 }
+
+isolated service /http_methods on basicListener {
+    private int count = 0;
+
+    isolated resource function get count() returns int {
+        lock {
+            return self.count;
+        }
+    }
+
+    isolated remote function increment() returns int {
+        lock {
+            self.count += 1;
+            return self.count;
+        }
+    }
+}

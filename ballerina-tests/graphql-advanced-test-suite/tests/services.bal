@@ -105,6 +105,31 @@ service /fileUpload on graphqlListener {
         }
         return fileInfo;
     }
+
+    remote function fileUploadWithDescription(graphql:Upload file, string description, string[] tags = [])
+    returns string {
+        return string `${file.fileName}: ${description} [${string:'join(", ", ...tags)}]`;
+    }
+
+    remote function multipleFileUploadWithTags(graphql:Upload[] files, string[] tags) returns string[] {
+        return from int i in 0 ..< files.length()
+            select string `${files[i].fileName}: ${i < tags.length() ? tags[i] : ""}`;
+    }
+}
+
+@graphql:ServiceConfig {
+    cors: {
+        allowOrigins: ["http://www.wso2.com"]
+    }
+}
+service /fileUploadWithCors on graphqlListener {
+    resource function get name() returns string {
+        return "/fileUploadWithCors";
+    }
+
+    remote function fileName(graphql:Upload file) returns string {
+        return file.fileName;
+    }
 }
 
 service /service_types on graphqlListener {
