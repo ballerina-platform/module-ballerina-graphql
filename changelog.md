@@ -7,6 +7,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### Changed
+- Allow Only the Query Operations over the HTTP GET Method
+
 ### Fixed
 - Apply the Declarative Auth Configurations of a GraphQL Service to the Subscriptions
 - Fix Multipart Requests Failing When the Variables Include Non-File Values
