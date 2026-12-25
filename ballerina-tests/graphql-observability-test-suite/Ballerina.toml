@@ -1,0 +1,13 @@
+[package]
+org = "ballerina"
+name = "graphql_observability_test_suite"
+version = "1.19.3"
+
+[[dependency]]
+org = "ballerina"
+name = "graphql_test_common"
+repository = "local"
+version = "1.19.3"
+
+[build-options]
+observabilityIncluded = true

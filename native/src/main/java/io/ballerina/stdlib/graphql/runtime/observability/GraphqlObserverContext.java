@@ -30,13 +30,23 @@ public class GraphqlObserverContext extends ObserverContext {
 
     private final String operationName;
     private final String serviceName;
+    private final ObserverContext previousContext;
     private static final String PROTOCOL = "graphql";
 
     public GraphqlObserverContext(String operationName, String serviceName) {
+        this(operationName, serviceName, null);
+    }
+
+    public GraphqlObserverContext(String operationName, String serviceName, ObserverContext previousContext) {
         super();
         this.operationName = operationName;
         this.serviceName = serviceName;
+        this.previousContext = previousContext;
         this.addTag(ObservabilityConstants.TAG_KEY_PROTOCOL, PROTOCOL);
+    }
+
+    public ObserverContext getPreviousContext() {
+        return previousContext;
     }
 
     @Override
