@@ -64,7 +64,7 @@ dependencies = [
 [[package]]
 org = "ballerina"
 name = "file"
-version = "1.14.0"
+version = "1.14.1"
 scope = "testOnly"
 dependencies = [
 	{org = "ballerina", name = "io"},
@@ -76,7 +76,7 @@ dependencies = [
 [[package]]
 org = "ballerina"
 name = "graphql"
-version = "1.19.2"
+version = "1.19.3"
 scope = "testOnly"
 dependencies = [
 	{org = "ballerina", name = "auth"},
@@ -109,7 +109,7 @@ modules = [
 [[package]]
 org = "ballerina"
 name = "graphql_client_test_suite"
-version = "1.19.2"
+version = "1.19.3"
 dependencies = [
 	{org = "ballerina", name = "graphql"},
 	{org = "ballerina", name = "graphql_test_common"},
@@ -126,7 +126,7 @@ modules = [
 [[package]]
 org = "ballerina"
 name = "graphql_test_common"
-version = "1.19.2"
+version = "1.19.3"
 scope = "testOnly"
 dependencies = [
 	{org = "ballerina", name = "file"},
@@ -143,7 +143,7 @@ modules = [
 [[package]]
 org = "ballerina"
 name = "http"
-version = "2.18.2"
+version = "2.18.3"
 scope = "testOnly"
 dependencies = [
 	{org = "ballerina", name = "auth"},
@@ -177,7 +177,7 @@ modules = [
 [[package]]
 org = "ballerina"
 name = "io"
-version = "1.8.3"
+version = "1.8.4"
 scope = "testOnly"
 dependencies = [
 	{org = "ballerina", name = "jballerina.java"},
@@ -193,7 +193,7 @@ scope = "testOnly"
 [[package]]
 org = "ballerina"
 name = "jwt"
-version = "2.15.2"
+version = "2.15.3"
 scope = "testOnly"
 dependencies = [
 	{org = "ballerina", name = "cache"},
@@ -304,7 +304,7 @@ dependencies = [
 [[package]]
 org = "ballerina"
 name = "log"
-version = "2.17.2"
+version = "2.17.3"
 scope = "testOnly"
 dependencies = [
 	{org = "ballerina", name = "io"},
@@ -351,7 +351,7 @@ dependencies = [
 [[package]]
 org = "ballerina"
 name = "os"
-version = "1.10.3"
+version = "1.10.4"
 scope = "testOnly"
 dependencies = [
 	{org = "ballerina", name = "io"},
@@ -386,7 +386,7 @@ modules = [
 [[package]]
 org = "ballerina"
 name = "time"
-version = "2.8.4"
+version = "2.8.5"
 scope = "testOnly"
 dependencies = [
 	{org = "ballerina", name = "jballerina.java"}
@@ -398,7 +398,7 @@ modules = [
 [[package]]
 org = "ballerina"
 name = "url"
-version = "2.6.5"
+version = "2.6.6"
 scope = "testOnly"
 dependencies = [
 	{org = "ballerina", name = "jballerina.java"}
