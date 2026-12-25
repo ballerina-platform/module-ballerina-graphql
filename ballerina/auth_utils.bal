@@ -19,24 +19,46 @@ import ballerina/http;
 import ballerina/jwt;
 import ballerina/log;
 import ballerina/oauth2;
+import ballerina/websocket;
+
+const UNAUTHORIZED_ERROR_MESSAGE = "Required authentication information is either missing or not valid for the resource.";
+const FORBIDDEN_ERROR_MESSAGE = "Access is denied to the requested resource. The user might not have enough permission.";
 
 // Uses for declarative auth design, where the authentication decision is taken by reading the auth annotations
 // provided in service and the `Authorization` header of request.
 isolated function authenticateService(ListenerAuthConfig[]? authConfigs, http:Request req) returns http:Response? {
+    http:Unauthorized|http:Forbidden? result = authenticateRequest(authConfigs, req);
+    if result is http:Unauthorized {
+        return createUnauthorizedResponse();
+    } else if result is http:Forbidden {
+        return createForbiddenResponse();
+    }
+    return;
+}
+
+// Applies the declarative auth configurations to the WebSocket upgrade request of a subscription. The upgrade is
+// rejected unless the `Authorization` header of the upgrade request satisfies the auth configurations of the service.
+isolated function authenticateUpgradeRequest(ListenerAuthConfig[]? authConfigs, http:Request req)
+returns websocket:UpgradeError? {
+    http:Unauthorized|http:Forbidden? result = authenticateRequest(authConfigs, req);
+    if result is http:Unauthorized {
+        return error(UNAUTHORIZED_ERROR_MESSAGE, code = http:STATUS_BAD_REQUEST);
+    } else if result is http:Forbidden {
+        return error(FORBIDDEN_ERROR_MESSAGE, code = http:STATUS_BAD_REQUEST);
+    }
+    return;
+}
+
+isolated function authenticateRequest(ListenerAuthConfig[]? authConfigs, http:Request req)
+returns http:Unauthorized|http:Forbidden? {
     if authConfigs is () {
         return;
     }
     string|http:HeaderNotFoundError header = req.getHeader("Authorization");
-    if header is string {
-        http:Unauthorized|http:Forbidden? result = tryAuthenticate(<ListenerAuthConfig[]>authConfigs, header);
-        if result is http:Unauthorized {
-            return createUnauthorizedResponse();
-        } else if result is http:Forbidden {
-            return createForbiddenResponse();
-        }
-        return;
+    if header is http:HeaderNotFoundError {
+        return <http:Unauthorized>{};
     }
-    return createUnauthorizedResponse();
+    return tryAuthenticate(authConfigs, header);
 }
 
 isolated map<ListenerAuthHandler> authHandlers = {};
@@ -177,7 +199,7 @@ isolated function createUnauthorizedResponse() returns http:Response {
     json payload = {
         errors: [
             {
-                message: "Required authentication information is either missing or not valid for the resource."
+                message: UNAUTHORIZED_ERROR_MESSAGE
             }
         ]
     };
@@ -191,7 +213,7 @@ isolated function createForbiddenResponse() returns http:Response {
     json payload = {
         errors: [
             {
-                message: "Access is denied to the requested resource. The user might not have enough permission."
+                message: FORBIDDEN_ERROR_MESSAGE
             }
         ]
     };
