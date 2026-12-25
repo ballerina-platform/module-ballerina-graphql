@@ -37,17 +37,48 @@ isolated function handleGetRequests(Engine engine, Context context, http:Request
     }
 }
 
-isolated function handlePostRequests(Engine engine, Context context, http:Request request) returns http:Response {
+isolated function handlePostRequests(Engine engine, Context context, http:Request request,
+        readonly & string[] allowedOrigins = []) returns http:Response {
     string contentType = request.getContentType();
     if contentType == CONTENT_TYPE_JSON {
         return getResponseFromJsonPayload(engine, context, request);
     } else if contentType == CONTENT_TYPE_GQL {
         return createResponse("Content-Type 'application/graphql' is not yet supported", http:STATUS_BAD_REQUEST);
     } else if contentType.includes(CONTENT_TYPE_MULTIPART_FORM_DATA) {
+        // A browser sends a multipart request to another origin without a CORS preflight request. Therefore, the
+        // origin of the request is validated here.
+        if !isFromAllowedOrigin(request, allowedOrigins) {
+            return createResponse("Multipart requests are not allowed from this origin", http:STATUS_FORBIDDEN);
+        }
         return getResponseFromMultipartPayload(engine, context, request);
     } else {
         return createResponse("Invalid 'Content-type' received", http:STATUS_BAD_REQUEST);
     }
+}
+
+isolated function isFromAllowedOrigin(http:Request request, readonly & string[] allowedOrigins) returns boolean {
+    string|http:HeaderNotFoundError fetchSite = request.getHeader(HTTP_SEC_FETCH_SITE_HEADER);
+    if fetchSite is string && (fetchSite == FETCH_SITE_SAME_ORIGIN || fetchSite == FETCH_SITE_NONE) {
+        return true;
+    }
+    string|http:HeaderNotFoundError origin = request.getHeader(HTTP_ORIGIN_HEADER);
+    if origin is http:HeaderNotFoundError {
+        // The clients other than the browsers do not send the origin
+        return fetchSite is http:HeaderNotFoundError;
+    }
+    if allowedOrigins.indexOf(ALLOW_ALL_ORIGINS) != () || allowedOrigins.indexOf(origin) != () {
+        return true;
+    }
+    if fetchSite is string {
+        return false;
+    }
+    // The browsers that do not send the `Sec-Fetch-Site` header: compare the origin against the host
+    string|http:HeaderNotFoundError host = request.getHeader(HTTP_HOST_HEADER);
+    int? schemeEnd = origin.indexOf("://");
+    if host is http:HeaderNotFoundError || schemeEnd is () {
+        return false;
+    }
+    return origin.substring(schemeEnd + 3).equalsIgnoreCaseAscii(host);
 }
 
 isolated function getResponseFromJsonPayload(Engine engine, Context context, http:Request request,
@@ -334,6 +365,7 @@ isolated function getHttpService(Engine gqlEngine, GraphqlServiceConfig? service
     final readonly & ListenerAuthConfig[]? authConfigurations = getListenerAuthConfig(serviceConfig).cloneReadOnly();
     final ContextInit contextInitFunction = getContextInit(serviceConfig);
     final CorsConfig corsConfig = getCorsConfig(serviceConfig);
+    final readonly & string[] allowedOrigins = corsConfig.allowOrigins.cloneReadOnly();
 
     HttpService httpService = @http:ServiceConfig {
         cors: corsConfig
@@ -346,6 +378,7 @@ isolated function getHttpService(Engine gqlEngine, GraphqlServiceConfig? service
         private final Engine engine = gqlEngine;
         private final readonly & ListenerAuthConfig[]? authConfig = authConfigurations;
         private final ContextInit contextInit = contextInitFunction;
+        private final readonly & string[] allowedOrigins = allowedOrigins;
 
         isolated resource function get .(http:RequestContext requestContext,
                 http:Request request) returns http:Response {
@@ -373,7 +406,7 @@ isolated function getHttpService(Engine gqlEngine, GraphqlServiceConfig? service
                 if authResult is http:Response {
                     return authResult;
                 }
-                return handlePostRequests(self.engine, context, request);
+                return handlePostRequests(self.engine, context, request, self.allowedOrigins);
             } else {
                 panic error("Unsupported type found for context");
             }

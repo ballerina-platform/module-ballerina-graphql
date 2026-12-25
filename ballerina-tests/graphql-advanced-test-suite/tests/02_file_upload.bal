@@ -533,7 +533,44 @@ function testQueryAfterMultipartRequests() returns error? {
     common:assertJsonValuesWithOrder(actualPayload, {data: {name: "/fileUpload"}});
 }
 
-function sendMultipartRequest(json operation, json pathMap) returns http:Response|error {
+@test:Config {
+    groups: ["file_upload"],
+    dataProvider: dataProviderMultipartRequestOrigins
+}
+function testMultipartRequestOrigin(string path, map<string> headers, int statusCode) returns error? {
+    string document = string `mutation($file: Upload!) { fileName(file: $file) }`;
+    json variables = {"file": null};
+    json pathMap = {"0": ["variables.file"]};
+    http:Response response = check sendMultipartRequest({"query": document, "variables": variables}, pathMap,
+            path, headers);
+    test:assertEquals(response.statusCode, statusCode);
+    if statusCode == http:STATUS_OK {
+        common:assertJsonValuesWithOrder(check response.getJsonPayload(), {data: {fileName: "sample1.json"}});
+    } else {
+        test:assertEquals(check response.getTextPayload(), "Multipart requests are not allowed from this origin");
+    }
+}
+
+function dataProviderMultipartRequestOrigins() returns map<[string, map<string>, int]> {
+    string path = "/fileUploadWithCors";
+    string otherOrigin = "http://www.example.com";
+    return {
+        "no origin": [path, {}, 200],
+        "same origin": [path, {"Origin": "http://localhost:9090", "Sec-Fetch-Site": "same-origin"}, 200],
+        "user initiated": [path, {"Sec-Fetch-Site": "none"}, 200],
+        "allowed origin": [path, {"Origin": "http://www.wso2.com", "Sec-Fetch-Site": "cross-site"}, 200],
+        "allowed origin without fetch metadata": [path, {"Origin": "http://www.wso2.com"}, 200],
+        "host as origin without fetch metadata": [path, {"Origin": "http://localhost:9090"}, 200],
+        "other origin": [path, {"Origin": otherOrigin, "Sec-Fetch-Site": "cross-site"}, 403],
+        "other origin on the same site": [path, {"Origin": otherOrigin, "Sec-Fetch-Site": "same-site"}, 403],
+        "other origin without fetch metadata": [path, {"Origin": otherOrigin}, 403],
+        "opaque origin": [path, {"Origin": "null", "Sec-Fetch-Site": "cross-site"}, 403],
+        "cross site without origin": [path, {"Sec-Fetch-Site": "cross-site"}, 403]
+    };
+}
+
+function sendMultipartRequest(json operation, json pathMap, string path = "/fileUpload", map<string> headers = {})
+returns http:Response|error {
     mime:Entity operations = new;
     mime:ContentDisposition operationsDisposition = new;
     operationsDisposition.name = "operations";
@@ -541,12 +578,12 @@ function sendMultipartRequest(json operation, json pathMap) returns http:Respons
     operations.setContentDisposition(operationsDisposition);
     operations.setJson(operation);
 
-    mime:Entity path = new;
+    mime:Entity pathMapPart = new;
     mime:ContentDisposition mapDisposition = new;
     mapDisposition.name = "map";
     mapDisposition.disposition = "form-data";
-    path.setContentDisposition(mapDisposition);
-    path.setJson(pathMap);
+    pathMapPart.setContentDisposition(mapDisposition);
+    pathMapPart.setJson(pathMap);
 
     mime:Entity filePart = new;
     mime:ContentDisposition fileDisposition = new;
@@ -557,7 +594,10 @@ function sendMultipartRequest(json operation, json pathMap) returns http:Respons
     filePart.setFileAsEntityBody("./tests/resources/files/sample1.json", contentType = mime:APPLICATION_JSON);
 
     http:Request request = new;
-    request.setBodyParts([operations, path, filePart], contentType = mime:MULTIPART_FORM_DATA);
+    request.setBodyParts([operations, pathMapPart, filePart], contentType = mime:MULTIPART_FORM_DATA);
+    foreach [string, string] [name, value] in headers.entries() {
+        request.setHeader(name, value);
+    }
     http:Client httpClient = check new ("http://localhost:9090", httpVersion = "1.1");
-    return httpClient->post("/fileUpload", request);
+    return httpClient->post(path, request);
 }

@@ -3552,6 +3552,8 @@ This section describes how file uploading in Ballerina GraphQL works.
 
 The Ballerina GraphQL package uses the [GraphQL Multipart Request Specification](https://github.com/jaydenseric/graphql-multipart-request-spec) for file uploads.
 
+A multipart request sent by a web browser is accepted only from the origin of the GraphQL service and from the origins allowed in the [CORS configurations](#714-cors-configurations) of the service. A multipart request from any other origin is rejected with a `403 Forbidden` response. The requests that do not have the `Origin` header, such as the requests sent by non-browser clients, are not affected.
+
 Following are the required, ordered fields that must be present in a multipart request to upload a file to a Ballerina GraphQL API that supports file uploads.
 
 ##### 10.4.1.1 The `operations` Field

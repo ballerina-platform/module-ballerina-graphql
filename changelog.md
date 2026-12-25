@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Changed
 - Allow Only the Query Operations over the HTTP GET Method
+- Validate the Origin of the Multipart Requests against the CORS Configurations
 
 ### Fixed
 - Apply the Declarative Auth Configurations of a GraphQL Service to the Subscriptions

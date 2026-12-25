@@ -117,6 +117,21 @@ service /fileUpload on graphqlListener {
     }
 }
 
+@graphql:ServiceConfig {
+    cors: {
+        allowOrigins: ["http://www.wso2.com"]
+    }
+}
+service /fileUploadWithCors on graphqlListener {
+    resource function get name() returns string {
+        return "/fileUploadWithCors";
+    }
+
+    remote function fileName(graphql:Upload file) returns string {
+        return file.fileName;
+    }
+}
+
 service /service_types on graphqlListener {
     isolated resource function get person(graphql:Field 'field) returns Person {
         string[] subfieldNames = 'field.getSubfieldNames();
