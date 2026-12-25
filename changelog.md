@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - [[#10106] Use One Formatting-Insensitive, Fixed-Length Cache Key for Each Cached Document](https://github.com/ballerina-platform/ballerina-library/issues/10106)
 - [[#10076] Reuse the Validated Operation of a Cached Document When Only Its Variable Values Change](https://github.com/ballerina-platform/ballerina-library/issues/10076)
 - Allow Only the Query Operations over the HTTP GET Method
+- Validate the Origin of the Multipart Requests against the CORS Configurations
 
 ### Fixed
 - [[#9913] Fix `Field.getSubfields()` and `Field.getSubfieldNames()` Returning Fields of Sibling Selections When a Fragment Is Present](https://github.com/ballerina-platform/ballerina-library/issues/9913)

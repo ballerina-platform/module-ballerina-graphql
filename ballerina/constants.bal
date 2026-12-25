@@ -20,6 +20,11 @@ const CONTENT_TYPE_MULTIPART_FORM_DATA = "multipart/form-data";
 const CONTENT_TYPE_TEXT_HTML = "text/html";
 const HTTP_HOST_HEADER = "Host";
 const HTTP_ALLOW_HEADER = "Allow";
+const HTTP_ORIGIN_HEADER = "Origin";
+const HTTP_SEC_FETCH_SITE_HEADER = "Sec-Fetch-Site";
+const FETCH_SITE_SAME_ORIGIN = "same-origin";
+const FETCH_SITE_NONE = "none";
+const ALLOW_ALL_ORIGINS = "*";
 
 const PARAM_QUERY = "query";
 const PARAM_OPERATION_NAME = "operationName";
