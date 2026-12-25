@@ -99,7 +99,25 @@ jacocoTestReport {
     sourceSets project(':graphql-commons').sourceSets.main
 }
 
+// The compiler plugin tests use a separate Ballerina home directory, which has the packages cached in the default
+// Ballerina home directory except the GraphQL package. Otherwise, a newer GraphQL version pulled from the Ballerina
+// Central by another build step is used to compile the test packages, instead of the GraphQL package built from this
+// branch.
+def defaultBallerinaHome = System.getenv("BALLERINA_HOME_DIR") ?: "${System.getProperty('user.home')}/.ballerina"
+def testBallerinaHome = "${project.buildDir}/ballerina-home"
+def centralBalaPath = "repositories/central.ballerina.io/bala"
+
+task copyBallerinaHome(type: Copy) {
+    mustRunAfter ":graphql-ballerina:build"
+    from("${defaultBallerinaHome}/${centralBalaPath}") {
+        exclude "ballerina/graphql/**"
+    }
+    into "${testBallerinaHome}/${centralBalaPath}"
+}
+
 test {
+    dependsOn copyBallerinaHome
+    environment "BALLERINA_HOME_DIR", testBallerinaHome
     systemProperty "ballerina.offline.flag", "true"
     systemProperty "ballerina.graphql.version", project.version
     useTestNG()

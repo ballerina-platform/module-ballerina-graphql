@@ -18,6 +18,7 @@
 
 package io.ballerina.stdlib.graphql.compiler;
 
+import io.ballerina.projects.BuildOptions;
 import io.ballerina.projects.DiagnosticResult;
 import io.ballerina.projects.ProjectEnvironmentBuilder;
 import io.ballerina.projects.directory.BuildProject;
@@ -230,8 +231,14 @@ public class SchemaGenerationTest {
 
     private DiagnosticResult getDiagnosticResult(String path) {
         Path projectDirPath = RESOURCE_DIRECTORY.resolve(path);
-        BuildProject project = BuildProject.load(getEnvironmentBuilder(), projectDirPath);
+        BuildProject project = BuildProject.load(getEnvironmentBuilder(), projectDirPath, getBuildOptions());
         return project.currentPackage().runCodeGenAndModifyPlugins();
+    }
+
+    // Resolve the dependencies offline, so that the GraphQL package built from this branch is used instead of a newer
+    // GraphQL version in the Ballerina Central.
+    private static BuildOptions getBuildOptions() {
+        return BuildOptions.builder().setOffline(true).build();
     }
 
     private static ProjectEnvironmentBuilder getEnvironmentBuilder() {
