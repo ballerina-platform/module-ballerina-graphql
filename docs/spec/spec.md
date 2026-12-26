@@ -282,6 +282,8 @@ import ballerina/graphql;
 
 Since the GraphQL spec does not mandate an underlying client-server protocol, a GraphQL implementation can use any protocol underneath. The Ballerina GraphQL package, like most of the other implementations, uses HTTP as the protocol. The Ballerina GraphQL listener uses an HTTP listener to listen to incoming GraphQL requests through HTTP.
 
+A GraphQL request can be sent using either the HTTP `GET` method or the HTTP `POST` method. Only the `query` operations can be executed using the HTTP `GET` method. If a `mutation` operation or a `subscription` operation is sent using the HTTP `GET` method, the operation is not executed, and a `405 Method Not Allowed` response is returned with the `Allow: POST` header. The `mutation` operations must be sent using the HTTP `POST` method.
+
 #### 2.1.2 WebSocket Listener
 
 If the schema contains the `Subscription` type (as described in [Subscription Type](#313-the-subscription-type)), The GraphQL listener will establish a new WebSocket listener to listen to incoming subscription requests.

@@ -29,7 +29,7 @@ isolated function handleGetRequests(Engine engine, Context context, http:Request
         string? variablesString = request.getQueryParamValue(PARAM_VARIABLES);
         json|error variables = variablesString is string ? variablesString.fromJsonString() : ();
         if variables is map<json> || variables is () {
-            return getResponseFromQuery(engine, query, operationName, variables, context);
+            return getResponseFromQuery(engine, query, operationName, variables, context, isGetRequest = true);
         } else {
             return createResponse("Invalid format in request parameter: variables", http:STATUS_BAD_REQUEST);
         }
@@ -70,7 +70,7 @@ isolated function getResponseFromJsonPayload(Engine engine, Context context, htt
 }
 
 isolated function getResponseFromQuery(Engine engine, string document, string? operationName, map<json>? variables,
-        Context context, map<Upload|Upload[]> fileInfo = {}) returns http:Response {
+        Context context, map<Upload|Upload[]> fileInfo = {}, boolean isGetRequest = false) returns http:Response {
     TraceObserverContext traceObserverContext = {
         context,
         operationName: OPERATION_VALIDATION
@@ -78,7 +78,14 @@ isolated function getResponseFromQuery(Engine engine, string document, string? o
     addTracingInfomation(traceObserverContext);
     parser:OperationNode|OutputObject validationResult = engine.validate(document, operationName, variables);
     http:Response response;
-    if validationResult is parser:OperationNode {
+    if validationResult is OutputObject {
+        response = createResponse(validationResult.toJson(), http:STATUS_BAD_REQUEST);
+        stopTracing(context, error("Validation failed with error: " + validationResult.errors.toJsonString()));
+    } else if isGetRequest && validationResult.getKind() != parser:OPERATION_QUERY {
+        // Only the query operations can be executed using the HTTP GET method
+        stopTracing(context);
+        response = getMethodNotAllowedResponse(validationResult);
+    } else {
         stopTracing(context);
         context.setFileInfo(fileInfo);
         traceObserverContext = {
@@ -89,11 +96,17 @@ isolated function getResponseFromQuery(Engine engine, string document, string? o
         addTracingInfomation(traceObserverContext);
         response = getResponseFromExecution(engine, validationResult, context);
         stopTracing(context);
-    } else {
-        response = createResponse(validationResult.toJson(), http:STATUS_BAD_REQUEST);
-        stopTracing(context, error("Validation failed with error: " + validationResult.errors.toJsonString()));
     }
     stopTracing(context);
+    return response;
+}
+
+isolated function getMethodNotAllowedResponse(parser:OperationNode operationNode) returns http:Response {
+    string message = string `The ${operationNode.getKind()} operations are not allowed over the HTTP GET method. `
+        + "Use the HTTP POST method instead.";
+    ErrorDetail errorDetail = {message, locations: [operationNode.getLocation()]};
+    http:Response response = createResponse({errors: [errorDetail.toJson()]}, http:STATUS_METHOD_NOT_ALLOWED);
+    response.setHeader(HTTP_ALLOW_HEADER, http:POST);
     return response;
 }
 
@@ -247,7 +260,7 @@ isolated function validateVariablePath(map<json> variables, string receivedPath)
             int|error index = 'int:fromString(indexPart);
             if variables.hasKey(varName) && variables.get(varName) is json[] && index is int {
                 json[] arrayValue = <json[]>variables.get(varName);
-                if index < arrayValue.length() {
+                if index >= 0 && index < arrayValue.length() {
                     if arrayValue[index] == null {
                         arrayValue[index] = path;
                         variables[varName] = arrayValue;
@@ -273,20 +286,35 @@ isolated function createUploadInfoMap(map<Upload> files, map<json> variables)
     foreach string key in variables.keys() {
         json value = variables[key];
         if value is json[] {
+            // Only the lists that have files mapped to them hold uploads. The other lists are passed to the engine
+            // as they are.
+            if !hasMappedFiles(files, key, value) {
+                continue;
+            }
             Upload[] fileArray = [];
             foreach json filePath in value {
-                if filePath is string {
-                    fileArray.push(<Upload>files[filePath]);
+                if filePath is string && files.hasKey(filePath) {
+                    fileArray.push(files.get(filePath));
                 } else {
                     return createResponse("File content is missing in multipart request", http:STATUS_BAD_REQUEST);
                 }
             }
             fileInfo[key] = fileArray;
-        } else {
-            fileInfo[key] = <Upload>files[key];
+        } else if files.hasKey(key) {
+            fileInfo[key] = files.get(key);
         }
     }
     return fileInfo;
+}
+
+isolated function hasMappedFiles(map<Upload> files, string variableName, json[] values) returns boolean {
+    foreach int i in 0 ..< values.length() {
+        // A file mapped to a list item is stored under the `<variable name>.<index>` key
+        if values[i] == string `${variableName}.${i}` && files.hasKey(string `${variableName}.${i}`) {
+            return true;
+        }
+    }
+    return false;
 }
 
 isolated function forwardMultipartRequestToExecution(map<Upload|Upload[]> fileInfo, Engine engine,
