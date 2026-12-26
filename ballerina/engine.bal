@@ -37,6 +37,7 @@ isolated class Engine {
     // Validated operations of cached documents. A prepared operation is reused with other variable values; `true`
     // means a later request may still prepare one, and `false` that none can be prepared.
     private final map<PreparedOperation|boolean> preparedOperations = {};
+    private final readonly & map<readonly & map<boolean>> fieldGetters;
 
     isolated function init(string schemaString, int? maxQueryDepth, Service s,
             readonly & (readonly & Interceptor)[] interceptors, boolean introspection,
@@ -67,6 +68,8 @@ isolated class Engine {
         self.cache = initCacheTable(cacheConfig, fieldCacheConfig);
         self.documentCache = initDocumentCacheTable(documentCacheConfig);
         self.documentCacheSize = documentCacheConfig is DocumentCacheConfig ? documentCacheConfig.maxSize : 0;
+        // An interceptor runs for every field and can do I/O, so with interceptors every field keeps its own strand.
+        self.fieldGetters = interceptors.length() > 0 ? {} : getFieldGetters(schemaString);
         self.addService(s);
     }
 
@@ -595,6 +598,10 @@ isolated class Engine {
     returns boolean = @java:Method {
         'class: "io.ballerina.stdlib.graphql.runtime.engine.Engine"
     } external;
+
+    isolated function hasFieldGetters() returns boolean => self.fieldGetters.length() > 0;
+
+    isolated function getFieldGetters(string typeName) returns readonly & map<boolean>? => self.fieldGetters[typeName];
 
     isolated function executePrefetchMethod(Context context, service object {} serviceObject,
             handle prefetchMethodHandle, Field 'field) = @java:Method {

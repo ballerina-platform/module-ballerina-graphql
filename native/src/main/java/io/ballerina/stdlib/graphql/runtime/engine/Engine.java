@@ -21,8 +21,11 @@ package io.ballerina.stdlib.graphql.runtime.engine;
 import io.ballerina.runtime.api.Environment;
 import io.ballerina.runtime.api.Runtime;
 import io.ballerina.runtime.api.creators.ErrorCreator;
+import io.ballerina.runtime.api.creators.TypeCreator;
+import io.ballerina.runtime.api.creators.ValueCreator;
 import io.ballerina.runtime.api.types.IntersectionType;
 import io.ballerina.runtime.api.types.MethodType;
+import io.ballerina.runtime.api.types.PredefinedTypes;
 import io.ballerina.runtime.api.types.RemoteMethodType;
 import io.ballerina.runtime.api.types.ResourceMethodType;
 import io.ballerina.runtime.api.types.ServiceType;
@@ -33,11 +36,14 @@ import io.ballerina.runtime.api.utils.StringUtils;
 import io.ballerina.runtime.api.utils.TypeUtils;
 import io.ballerina.runtime.api.values.BArray;
 import io.ballerina.runtime.api.values.BError;
+import io.ballerina.runtime.api.values.BMap;
 import io.ballerina.runtime.api.values.BObject;
 import io.ballerina.runtime.api.values.BString;
 import io.ballerina.runtime.observability.ObserveUtils;
 import io.ballerina.runtime.observability.ObserverContext;
+import io.ballerina.stdlib.graphql.commons.types.Field;
 import io.ballerina.stdlib.graphql.commons.types.Schema;
+import io.ballerina.stdlib.graphql.commons.types.TypeKind;
 import io.ballerina.stdlib.graphql.runtime.exception.ConstraintValidationException;
 import io.ballerina.stdlib.graphql.runtime.exception.IdTypeInputValidationException;
 
@@ -101,6 +107,34 @@ public class Engine {
         } catch (NullPointerException e) {
             return createError("Failed to generate schema", ERROR_TYPE);
         }
+    }
+
+    // Returns the names of the getter fields of each object type, as a frozen Ballerina map.
+    public static BMap<BString, Object> getFieldGetters(BString schemaString) {
+        Schema schema = getDecodedSchema(schemaString);
+        BMap<BString, Object> fieldGetters = ValueCreator.createMapValue(TypeCreator.createMapType(
+                TypeCreator.createMapType(PredefinedTypes.TYPE_BOOLEAN)));
+        for (io.ballerina.stdlib.graphql.commons.types.Type type : schema.getTypes().values()) {
+            if (type.getKind() != TypeKind.OBJECT) {
+                continue;
+            }
+            BMap<BString, Object> getters = null;
+            for (Field field : type.getFields()) {
+                if (!field.isFieldGetter()) {
+                    continue;
+                }
+                if (getters == null) {
+                    getters = ValueCreator.createMapValue(TypeCreator.createMapType(PredefinedTypes.TYPE_BOOLEAN));
+                }
+                getters.put(StringUtils.fromString(field.getName()), true);
+            }
+            if (getters != null) {
+                getters.freezeDirect();
+                fieldGetters.put(StringUtils.fromString(type.getName()), getters);
+            }
+        }
+        fieldGetters.freezeDirect();
+        return fieldGetters;
     }
 
     public static Schema getDecodedSchema(BString schemaBString) {
