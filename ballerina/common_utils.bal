@@ -487,8 +487,10 @@ isolated function getFieldTypeFromParentType(__Type parentType, __Type[] typeArr
     if typeKind == NON_NULL {
         return getFieldTypeFromParentType(unwrapNonNullype(parentType), typeArray, fieldNode);
     } else if typeKind == OBJECT {
-        __Field requiredFieldValue = <__Field>getRequiredFieldFromType(parentType, typeArray, fieldNode);
-        return requiredFieldValue.'type;
+        __Field? requiredFieldValue = getRequiredFieldFromType(parentType, typeArray, fieldNode);
+        if requiredFieldValue is __Field {
+            return requiredFieldValue.'type;
+        }
     } else if typeKind == LIST {
         return getFieldTypeFromParentType(<__Type>parentType.ofType, typeArray, fieldNode);
     } else if typeKind == UNION {

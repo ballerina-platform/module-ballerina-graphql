@@ -10,6 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ### Changed
 - [[#10106] Use One Formatting-Insensitive, Fixed-Length Cache Key for Each Cached Document](https://github.com/ballerina-platform/ballerina-library/issues/10106)
 - [[#10076] Reuse the Validated Operation of a Cached Document When Only Its Variable Values Change](https://github.com/ballerina-platform/ballerina-library/issues/10076)
+- Allow Only the Query Operations over the HTTP GET Method
+- Validate the Origin of the Multipart Requests against the CORS Configurations
 
 ### Fixed
 - [[#9913] Fix `Field.getSubfields()` and `Field.getSubfieldNames()` Returning Fields of Sibling Selections When a Fragment Is Present](https://github.com/ballerina-platform/ballerina-library/issues/9913)
@@ -17,6 +19,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - [[#10025] Stop Different Documents from Sharing a Document Cache Entry](https://github.com/ballerina-platform/ballerina-library/issues/10025)
 - [[#10026] Accept the `variables` Query Parameter in GET Requests](https://github.com/ballerina-platform/ballerina-library/issues/10026)
 - Apply the Declarative Auth Configurations of a GraphQL Service to the Subscriptions
+- Fix Multipart Requests Failing When the Variables Include Non-File Values
+- Return an Error for the Non-Subscription Operations Sent over a WebSocket Connection
 
 ## [1.19.2] - 2026-11-19
 
