@@ -188,3 +188,66 @@ isolated function testInvalidRequestBody() returns error? {
     test:assertEquals(payload, "Invalid request body");
 }
 
+
+@test:Config {
+    groups: ["request_validation", "listener"],
+    dataProvider: dataProviderNonQueryOperationsOverGet
+}
+isolated function testNonQueryOperationOverGetRequest(string url, string document, string? operationName,
+        string kind, int column) returns error? {
+    http:Client httpClient = check new (url, httpVersion = "1.1");
+    string path = "?query=" + check url:encode(document, "UTF-8");
+    if operationName is string {
+        path += "&operationName=" + operationName;
+    }
+    http:Response response = check httpClient->get(path);
+    test:assertEquals(response.statusCode, http:STATUS_METHOD_NOT_ALLOWED);
+    test:assertEquals(check response.getHeader("Allow"), "POST");
+    string message = string `The ${kind} operations are not allowed over the HTTP GET method. `
+        + "Use the HTTP POST method instead.";
+    json expectedPayload = {errors: [{message, locations: [{line: 1, column}]}]};
+    common:assertJsonValuesWithOrder(check response.getJsonPayload(), expectedPayload);
+
+    // The operation must not be executed
+    http:Client countClient = check new ("http://localhost:9091", httpVersion = "1.1");
+    json actualPayload = check countClient->get("/http_methods?query=" + check url:encode("{ count }", "UTF-8"));
+    common:assertJsonValuesWithOrder(actualPayload, {data: {count: 0}});
+}
+
+isolated function dataProviderNonQueryOperationsOverGet() returns map<[string, string, string?, string, int]> {
+    string url1 = "http://localhost:9091/http_methods";
+    string url2 = "http://localhost:9090/deprecation";
+    return {
+        "mutation": [url1, "mutation { increment }", (), "mutation", 1],
+        "named mutation": [url1, "mutation Increment { increment }", (), "mutation", 1],
+        "selected mutation": [
+            url1,
+            "query Count { count } mutation Increment { increment }",
+            "Increment",
+            "mutation",
+            23
+        ],
+        "subscription": [url2, "subscription { instruments }", (), "subscription", 1]
+    };
+}
+
+@test:Config {
+    groups: ["request_validation", "listener"]
+}
+isolated function testSelectedQueryOperationOverGetRequest() returns error? {
+    string document = "query Count { count } mutation Increment { increment }";
+    http:Client httpClient = check new ("http://localhost:9091", httpVersion = "1.1");
+    string path = "/http_methods?query=" + check url:encode(document, "UTF-8") + "&operationName=Count";
+    json actualPayload = check httpClient->get(path);
+    common:assertJsonValuesWithOrder(actualPayload, {data: {count: 0}});
+}
+
+@test:Config {
+    groups: ["request_validation", "listener"]
+}
+isolated function testInvalidMutationOverGetRequest() returns error? {
+    http:Client httpClient = check new ("http://localhost:9091", httpVersion = "1.1");
+    string path = "/http_methods?query=" + check url:encode("mutation { invalid }", "UTF-8");
+    http:Response response = check httpClient->get(path);
+    common:assertResponseForBadRequest(response);
+}

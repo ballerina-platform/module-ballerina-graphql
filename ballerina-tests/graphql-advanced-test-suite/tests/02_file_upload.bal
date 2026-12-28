@@ -455,3 +455,149 @@ function testNonNullVariableValueWithMutipartRequest() returns error? {
     string expectedMessage = "Variable value should be `null`";
     test:assertEquals(actualPaylaod, expectedMessage);
 }
+
+@test:Config {
+    groups: ["file_upload"]
+}
+function testFileUploadWithOtherVariables() returns error? {
+    string document = string `mutation($file: Upload!, $description: String!, $tags: [String!]) { fileUploadWithDescription(file: $file, description: $description, tags: $tags) }`;
+    json variables = {"file": null, "description": "A sample file", "tags": ["json", "sample"]};
+    json pathMap = {"0": ["variables.file"]};
+    http:Response response = check sendMultipartRequest({"query": document, "variables": variables}, pathMap);
+    test:assertEquals(response.statusCode, 200);
+    json expectedPayload = {data: {fileUploadWithDescription: "sample1.json: A sample file [json, sample]"}};
+    common:assertJsonValuesWithOrder(check response.getJsonPayload(), expectedPayload);
+}
+
+@test:Config {
+    groups: ["file_upload"]
+}
+function testFileUploadWithInputObjectVariable() returns error? {
+    string document = string `mutation($file: Upload!, $description: String!) { fileUploadWithDescription(file: $file, description: $description) }`;
+    json variables = {"file": null, "description": "A sample file", "unused": {"key": [1, 2]}, "empty": []};
+    json pathMap = {"0": ["variables.file"]};
+    http:Response response = check sendMultipartRequest({"query": document, "variables": variables}, pathMap);
+    test:assertEquals(response.statusCode, 200);
+    json expectedPayload = {data: {fileUploadWithDescription: "sample1.json: A sample file []"}};
+    common:assertJsonValuesWithOrder(check response.getJsonPayload(), expectedPayload);
+}
+
+@test:Config {
+    groups: ["file_upload"]
+}
+function testMultipleFileUploadWithOtherListVariable() returns error? {
+    string document = string `mutation($files: [Upload!]!, $tags: [String!]!) { multipleFileUploadWithTags(files: $files, tags: $tags) }`;
+    json variables = {"files": [null], "tags": ["first"]};
+    json pathMap = {"0": ["variables.files.0"]};
+    http:Response response = check sendMultipartRequest({"query": document, "variables": variables}, pathMap);
+    test:assertEquals(response.statusCode, 200);
+    json expectedPayload = {data: {multipleFileUploadWithTags: ["sample1.json: first"]}};
+    common:assertJsonValuesWithOrder(check response.getJsonPayload(), expectedPayload);
+}
+
+@test:Config {
+    groups: ["file_upload"]
+}
+function testNegativeListIndexInMultipartRequest() returns error? {
+    string document = string `mutation($files: [Upload!]!){ multipleFileUpload(files: $files) { fileName } }`;
+    json variables = {"files": [null]};
+    json pathMap = {"0": ["variables.files.-1"]};
+    http:Response response = check sendMultipartRequest({"query": document, "variables": variables}, pathMap);
+    test:assertEquals(response.statusCode, 400);
+    test:assertEquals(check response.getTextPayload(), "Undefined variable found in multipart request `map`");
+}
+
+@test:Config {
+    groups: ["file_upload"]
+}
+function testNonFileValueInFileListOfMultipartRequest() returns error? {
+    string document = string `mutation($files: [Upload!]!){ multipleFileUpload(files: $files) { fileName } }`;
+    json variables = {"files": [null, "not a file"]};
+    json pathMap = {"0": ["variables.files.0"]};
+    http:Response response = check sendMultipartRequest({"query": document, "variables": variables}, pathMap);
+    test:assertEquals(response.statusCode, 400);
+    test:assertEquals(check response.getTextPayload(), "File content is missing in multipart request");
+}
+
+@test:Config {
+    groups: ["file_upload"],
+    dependsOn: [
+        testFileUploadWithOtherVariables, testFileUploadWithInputObjectVariable,
+        testMultipleFileUploadWithOtherListVariable, testNegativeListIndexInMultipartRequest,
+        testNonFileValueInFileListOfMultipartRequest
+    ]
+}
+function testQueryAfterMultipartRequests() returns error? {
+    http:Client httpClient = check new ("http://localhost:9090", httpVersion = "1.1");
+    json actualPayload = check httpClient->post("/fileUpload", {query: "{ name }"});
+    common:assertJsonValuesWithOrder(actualPayload, {data: {name: "/fileUpload"}});
+}
+
+@test:Config {
+    groups: ["file_upload"],
+    dataProvider: dataProviderMultipartRequestOrigins
+}
+function testMultipartRequestOrigin(string path, map<string> headers, int statusCode) returns error? {
+    string document = string `mutation($file: Upload!) { fileName(file: $file) }`;
+    json variables = {"file": null};
+    json pathMap = {"0": ["variables.file"]};
+    http:Response response = check sendMultipartRequest({"query": document, "variables": variables}, pathMap,
+            path, headers);
+    test:assertEquals(response.statusCode, statusCode);
+    if statusCode == http:STATUS_OK {
+        common:assertJsonValuesWithOrder(check response.getJsonPayload(), {data: {fileName: "sample1.json"}});
+    } else {
+        test:assertEquals(check response.getTextPayload(), "Multipart requests are not allowed from this origin");
+    }
+}
+
+function dataProviderMultipartRequestOrigins() returns map<[string, map<string>, int]> {
+    string path = "/fileUploadWithCors";
+    string otherOrigin = "http://www.example.com";
+    return {
+        "no origin": [path, {}, 200],
+        "same origin": [path, {"Origin": "http://localhost:9090", "Sec-Fetch-Site": "same-origin"}, 200],
+        "user initiated": [path, {"Sec-Fetch-Site": "none"}, 200],
+        "allowed origin": [path, {"Origin": "http://www.wso2.com", "Sec-Fetch-Site": "cross-site"}, 200],
+        "allowed origin without fetch metadata": [path, {"Origin": "http://www.wso2.com"}, 200],
+        "host as origin without fetch metadata": [path, {"Origin": "http://localhost:9090"}, 200],
+        "other origin": [path, {"Origin": otherOrigin, "Sec-Fetch-Site": "cross-site"}, 403],
+        "other origin on the same site": [path, {"Origin": otherOrigin, "Sec-Fetch-Site": "same-site"}, 403],
+        "other origin without fetch metadata": [path, {"Origin": otherOrigin}, 403],
+        "opaque origin": [path, {"Origin": "null", "Sec-Fetch-Site": "cross-site"}, 403],
+        "cross site without origin": [path, {"Sec-Fetch-Site": "cross-site"}, 403]
+    };
+}
+
+function sendMultipartRequest(json operation, json pathMap, string path = "/fileUpload", map<string> headers = {})
+returns http:Response|error {
+    mime:Entity operations = new;
+    mime:ContentDisposition operationsDisposition = new;
+    operationsDisposition.name = "operations";
+    operationsDisposition.disposition = "form-data";
+    operations.setContentDisposition(operationsDisposition);
+    operations.setJson(operation);
+
+    mime:Entity pathMapPart = new;
+    mime:ContentDisposition mapDisposition = new;
+    mapDisposition.name = "map";
+    mapDisposition.disposition = "form-data";
+    pathMapPart.setContentDisposition(mapDisposition);
+    pathMapPart.setJson(pathMap);
+
+    mime:Entity filePart = new;
+    mime:ContentDisposition fileDisposition = new;
+    fileDisposition.name = "0";
+    fileDisposition.disposition = "form-data";
+    fileDisposition.fileName = "sample1.json";
+    filePart.setContentDisposition(fileDisposition);
+    filePart.setFileAsEntityBody("./tests/resources/files/sample1.json", contentType = mime:APPLICATION_JSON);
+
+    http:Request request = new;
+    request.setBodyParts([operations, pathMapPart, filePart], contentType = mime:MULTIPART_FORM_DATA);
+    foreach [string, string] [name, value] in headers.entries() {
+        request.setHeader(name, value);
+    }
+    http:Client httpClient = check new ("http://localhost:9090", httpVersion = "1.1");
+    return httpClient->post(path, request);
+}

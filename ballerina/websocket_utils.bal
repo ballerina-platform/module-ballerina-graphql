@@ -116,10 +116,16 @@ isolated function validateSubscriptionPayload(Subscribe data, Engine engine) ret
     string? operationName = data.payload?.operationName;
     map<json>? variables = data.payload?.variables;
     parser:OperationNode|OutputObject result = engine.validate(document, operationName, variables);
-    if result is parser:OperationNode {
-        return result;
+    if result is OutputObject {
+        return result.toJson();
     }
-    return result.toJson();
+    if result.getKind() != parser:OPERATION_SUBSCRIPTION {
+        string message = string `Only the subscription operations are supported over the WebSocket connection, `
+            + string `found a ${result.getKind()} operation.`;
+        ErrorDetail errorDetail = {message, locations: [result.getLocation()]};
+        return {errors: [errorDetail.toJson()]};
+    }
+    return result;
 }
 
 isolated function getSubscriptionResponse(Engine engine, __Schema schema, Context context,
