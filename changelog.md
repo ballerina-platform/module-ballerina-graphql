@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - [[#10025] Stop Different Documents from Sharing a Document Cache Entry](https://github.com/ballerina-platform/ballerina-library/issues/10025)
 - [[#10026] Accept the `variables` Query Parameter in GET Requests](https://github.com/ballerina-platform/ballerina-library/issues/10026)
 - Apply the Declarative Auth Configurations of a GraphQL Service to the Subscriptions
+- Fix Multipart Requests Failing When the Variables Include Non-File Values
 
 ## [1.19.2] - 2026-11-19
 
