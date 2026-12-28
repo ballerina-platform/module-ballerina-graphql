@@ -24,5 +24,13 @@ listener graphql:Listener secureListener = new (9090, secureSocket = {
     }
 });
 
+// GraphQL subscriptions are only supported over HTTP/1.1
+listener graphql:Listener secureSubscriptionListener = new (9091, httpVersion = http:HTTP_1_1, secureSocket = {
+    key: {
+        path: KEYSTORE_PATH,
+        password: "ballerina"
+    }
+});
+
 // The mock authorization server, based with https://hub.docker.com/repository/docker/ldclakmal/ballerina-sts
 listener http:Listener sts = new (9445, {secureSocket: {key: {path: KEYSTORE_PATH, password: "ballerina"}}});

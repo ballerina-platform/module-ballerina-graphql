@@ -17,7 +17,6 @@
 import graphql.parser;
 
 import ballerina/cache;
-import ballerina/crypto;
 import ballerina/jballerina.java;
 
 isolated function getOutputObjectFromErrorDetail(ErrorDetail|ErrorDetail[] errorDetail) returns OutputObject {
@@ -159,100 +158,24 @@ isolated function initDocumentCacheTable(DocumentCacheConfig? documentCacheConfi
     return;
 }
 
-isolated function generateDocumentCacheKey(string document) returns string {
-    string standardizeDocument = getStandardizeDocument(document);
-    byte[] hash = crypto:hashMd5(standardizeDocument.toBytes());
-    return hash.toBase64();
+isolated function generateDocumentCacheKey(string document) returns string = @java:Method {
+    'class: "io.ballerina.stdlib.graphql.runtime.engine.EngineUtils",
+    name: "getDocumentCacheKey"
+} external;
+
+isolated function parseDocument(string documentString) returns ParseResult|OutputObject {
+    parser:Parser parser = new (documentString);
+    parser:DocumentNode|parser:Error parseResult = parser.parse();
+    if parseResult is parser:DocumentNode {
+        return {document: parseResult, validationErrors: parser.getErrors()};
+    }
+    ErrorDetail errorDetail = getErrorDetailFromError(<parser:Error>parseResult);
+    return getOutputObjectFromErrorDetail(errorDetail);
 }
 
-isolated function getStandardizeDocument(string document) returns string {
-    int[] codePoints = document.toCodePointInts();
-    string[] segments = [];
-    int previousCodePoint = -1;
-    boolean isAfterIgnoredText = false;
-    int index = 0;
-    while index < codePoints.length() {
-        int codePoint = codePoints[index];
-        if codePoint == HASH_CODE_POINT {
-            index = getCommentEnd(codePoints, index);
-            isAfterIgnoredText = true;
-        } else if isWhiteSpaceOrLineTerminator(codePoint) {
-            index += 1;
-            isAfterIgnoredText = true;
-        } else {
-            // White space and comments are dropped. A comma takes their place after a name, number, string, `}` or
-            // `]` when a name, number or string follows, so no two tokens run together.
-            if isAfterIgnoredText && needsSeparator(previousCodePoint, codePoint) {
-                segments.push(",");
-            }
-            int segmentEnd = getSegmentEnd(codePoints, index);
-            segments.push(document.substring(index, segmentEnd));
-            previousCodePoint = codePoints[segmentEnd - 1];
-            isAfterIgnoredText = false;
-            index = segmentEnd;
-        }
-    }
-    return string:'join("", ...segments);
-}
-
-isolated function getCommentEnd(int[] codePoints, int startIndex) returns int {
-    int index = startIndex;
-    while index < codePoints.length() && !isLineTerminator(codePoints[index]) {
-        index += 1;
-    }
-    return index;
-}
-
-isolated function getSegmentEnd(int[] codePoints, int startIndex) returns int {
-    int index = startIndex;
-    while index < codePoints.length() && codePoints[index] != HASH_CODE_POINT
-        && !isWhiteSpaceOrLineTerminator(codePoints[index]) {
-        index = codePoints[index] == QUOTE_CODE_POINT ? getStringEnd(codePoints, index) : index + 1;
-    }
-    return index;
-}
-
-isolated function getStringEnd(int[] codePoints, int startIndex) returns int {
-    if isTripleQuote(codePoints, startIndex) {
-        int index = startIndex + 3;
-        while index < codePoints.length() {
-            if isTripleQuote(codePoints, index) {
-                return index + 3;
-            }
-            // An escaped triple quote does not end a block string.
-            index += codePoints[index] == BACKSLASH_CODE_POINT && isTripleQuote(codePoints, index + 1) ? 4 : 1;
-        }
-        return codePoints.length();
-    }
-    int index = startIndex + 1;
-    while index < codePoints.length() {
-        int codePoint = codePoints[index];
-        if codePoint == QUOTE_CODE_POINT {
-            return index + 1;
-        }
-        index += codePoint == BACKSLASH_CODE_POINT ? 2 : 1;
-    }
-    return codePoints.length();
-}
-
-isolated function isTripleQuote(int[] codePoints, int index) returns boolean =>
-    index + 2 < codePoints.length() && codePoints[index] == QUOTE_CODE_POINT
-        && codePoints[index + 1] == QUOTE_CODE_POINT && codePoints[index + 2] == QUOTE_CODE_POINT;
-
-isolated function needsSeparator(int previousCodePoint, int nextCodePoint) returns boolean =>
-    (isNameOrNumberCodePoint(previousCodePoint)
-        || previousCodePoint is QUOTE_CODE_POINT|CLOSE_BRACKET_CODE_POINT|CLOSE_BRACE_CODE_POINT)
-    && (isNameOrNumberCodePoint(nextCodePoint) || nextCodePoint == QUOTE_CODE_POINT);
-
-isolated function isNameOrNumberCodePoint(int codePoint) returns boolean =>
-    (codePoint >= 48 && codePoint <= 57) || (codePoint >= 65 && codePoint <= 90) || codePoint == 95
-        || (codePoint >= 97 && codePoint <= 122);
-
-isolated function isWhiteSpaceOrLineTerminator(int codePoint) returns boolean =>
-    codePoint is TAB_CODE_POINT|SPACE_CODE_POINT || isLineTerminator(codePoint);
-
-isolated function isLineTerminator(int codePoint) returns boolean =>
-    codePoint is LINE_FEED_CODE_POINT|CARRIAGE_RETURN_CODE_POINT;
+isolated function getStandardizeDocument(string document) returns string = @java:Method {
+    'class: "io.ballerina.stdlib.graphql.runtime.engine.EngineUtils"
+} external;
 
 isolated function hasRecordReturnType(service object {} serviceObject, string[] path)
     returns boolean = @java:Method {
@@ -308,4 +231,175 @@ isolated function getFieldTypeFromObjectFields(__Type parentType, readonly & map
         }
     }
     return getFieldTypeFromParentType(parentType, typeArray, fieldNode);
+}
+
+// Returns `false` when the operation cannot be reused with other variable values: a variable is used in a directive,
+// inside a list or an input object, or is not of an `Int`, `String` or `Boolean` type. Returns `true` when this
+// request does not give each variable such a value, but a later one may.
+isolated function prepareOperation(parser:OperationNode operation, map<json>? variables)
+        returns PreparedOperation|boolean {
+    map<parser:VariableNode> definitions = operation.getVaribleDefinitions();
+    map<json> values = variables ?: {};
+    if values.length() != definitions.length() {
+        return true;
+    }
+    foreach string name in definitions.keys() {
+        if values[name] !is int|string|boolean {
+            return true;
+        }
+    }
+    map<parser:ArgumentType> kinds = {};
+    if hasVariableInDirectives(operation.getDirectives())
+            || !addVariableKinds(operation.getSelections(), values, kinds)
+            || kinds.length() != definitions.length() {
+        return false;
+    }
+    return {operation, variables: kinds.cloneReadOnly()};
+}
+
+isolated function addVariableKinds(parser:SelectionNode[] selections, map<json> values,
+        map<parser:ArgumentType> kinds) returns boolean {
+    foreach parser:SelectionNode selection in selections {
+        if hasVariableInDirectives(selection.getDirectives()) {
+            return false;
+        }
+        if selection is parser:FieldNode {
+            foreach parser:ArgumentNode argument in selection.getArguments() {
+                string? name = argument.getVariableName();
+                if !argument.isVariableDefinition() || name is () {
+                    if hasVariableInValue(argument.getValue()) {
+                        return false;
+                    }
+                    continue;
+                }
+                parser:ArgumentType kind = argument.getKind();
+                parser:ArgumentType? knownKind = kinds[name];
+                // The value in the validated operation must be the given one, not a coerced one.
+                if !isValueOfKind(argument.getVariableValue(), kind) || !isValueOfKind(values[name], kind)
+                        || (knownKind is parser:ArgumentType && knownKind != kind) {
+                    return false;
+                }
+                kinds[name] = kind;
+            }
+        }
+        if !addVariableKinds(selection.getSelections(), values, kinds) {
+            return false;
+        }
+    }
+    return true;
+}
+
+isolated function hasVariableInDirectives(parser:DirectiveNode[] directives) returns boolean {
+    foreach parser:DirectiveNode directive in directives {
+        foreach parser:ArgumentNode argument in directive.getArguments() {
+            if argument.isVariableDefinition() || hasVariableInValue(argument.getValue()) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+isolated function hasVariableInValue(parser:ArgumentValue|parser:ArgumentValue[] value) returns boolean {
+    if value is parser:ArgumentNode {
+        return value.isVariableDefinition() || hasVariableInValue(value.getValue());
+    }
+    if value is parser:ArgumentValue[] {
+        foreach parser:ArgumentValue item in value {
+            if hasVariableInValue(item) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+isolated function isValueOfKind(json value, parser:ArgumentType kind) returns boolean {
+    match kind {
+        parser:T_INT => {
+            return value is int;
+        }
+        parser:T_STRING => {
+            return value is string;
+        }
+        parser:T_BOOLEAN => {
+            return value is boolean;
+        }
+    }
+    return false;
+}
+
+// Returns `()` when a variable has no value, or a value of another kind than the operation was prepared with.
+isolated function getOperationWithVariables(PreparedOperation prepared, map<json>? variables)
+        returns parser:OperationNode? {
+    map<json> values = variables ?: {};
+    if values.length() != prepared.variables.length() {
+        return;
+    }
+    foreach string name in prepared.variables.keys() {
+        if !isValueOfKind(values[name], prepared.variables.get(name)) {
+            return;
+        }
+    }
+    parser:OperationNode operation = prepared.operation;
+    parser:SelectionNode[]? selections = getSelectionsWithVariables(operation.getSelections(), values);
+    return selections is () ? operation : operation.modifyWithSelections(selections);
+}
+
+// Returns `()` when no selection holds a variable.
+isolated function getSelectionsWithVariables(parser:SelectionNode[] selections, map<json> values)
+        returns parser:SelectionNode[]? {
+    parser:SelectionNode[]? modifiedSelections = ();
+    foreach int i in 0 ..< selections.length() {
+        parser:SelectionNode selection = selections[i];
+        parser:SelectionNode? modifiedSelection = ();
+        if selection is parser:FieldNode {
+            modifiedSelection = getFieldWithVariables(selection, values);
+        } else if selection is parser:FragmentNode {
+            parser:SelectionNode[]? fragmentSelections = getSelectionsWithVariables(selection.getSelections(), values);
+            if fragmentSelections is parser:SelectionNode[] {
+                modifiedSelection = selection.modifyWithSelections(fragmentSelections);
+            }
+        }
+        if modifiedSelections is parser:SelectionNode[] {
+            modifiedSelections.push(modifiedSelection ?: selection);
+        } else if modifiedSelection is parser:SelectionNode {
+            parser:SelectionNode[] updatedSelections = [];
+            foreach int j in 0 ..< i {
+                updatedSelections.push(selections[j]);
+            }
+            updatedSelections.push(modifiedSelection);
+            modifiedSelections = updatedSelections;
+        }
+    }
+    return modifiedSelections;
+}
+
+isolated function getFieldWithVariables(parser:FieldNode fieldNode, map<json> values) returns parser:FieldNode? {
+    parser:ArgumentNode[] arguments = fieldNode.getArguments();
+    parser:ArgumentNode[]? modifiedArguments = ();
+    foreach parser:ArgumentNode argument in arguments {
+        if argument.isVariableDefinition() {
+            parser:ArgumentNode[] updatedArguments = [];
+            foreach parser:ArgumentNode item in arguments {
+                string? name = item.getVariableName();
+                if item.isVariableDefinition() && name is string {
+                    // The compiler crashes when this call is an argument of `push`; see
+                    // https://github.com/ballerina-platform/ballerina-lang/issues/39764.
+                    parser:ArgumentNode modifiedItem = item.modifyWith(variableValue = values.get(name));
+                    updatedArguments.push(modifiedItem);
+                } else {
+                    updatedArguments.push(item);
+                }
+            }
+            modifiedArguments = updatedArguments;
+            break;
+        }
+    }
+    parser:SelectionNode[]? selections = getSelectionsWithVariables(fieldNode.getSelections(), values);
+    if modifiedArguments is () && selections is () {
+        return;
+    }
+    return fieldNode.modifyWith(modifiedArguments ?: arguments, selections ?: fieldNode.getSelections(),
+            fieldNode.getDirectives());
 }

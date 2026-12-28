@@ -15,6 +15,7 @@
 // under the License.
 
 import ballerina/graphql;
+import ballerina/http;
 
 // Unsecured service
 service /noAuth on secureListener {
@@ -168,5 +169,101 @@ service /multipleAuth on secureListener {
 service /noScopes on secureListener {
     isolated resource function get greeting() returns string {
         return "Hello World!";
+    }
+}
+
+// Unsecured service with a subscription
+service /noAuthSubscription on secureSubscriptionListener {
+    isolated resource function get greeting() returns string {
+        return "Hello World!";
+    }
+
+    isolated resource function subscribe messages() returns stream<string> {
+        return ["Hello", "World"].toStream();
+    }
+}
+
+// Basic auth secured service with a subscription
+@graphql:ServiceConfig {
+    auth: [
+        {
+            fileUserStoreConfig: {},
+            scopes: ["write", "update"]
+        }
+    ]
+}
+service /basicAuthSubscription on secureSubscriptionListener {
+    isolated resource function get greeting() returns string {
+        return "Hello World!";
+    }
+
+    isolated resource function subscribe messages() returns stream<string> {
+        return ["Hello", "World"].toStream();
+    }
+}
+
+// JWT auth secured service with a subscription
+@graphql:ServiceConfig {
+    auth: [
+        {
+            jwtValidatorConfig: {
+                issuer: "wso2",
+                audience: "ballerina",
+                signatureConfig: {
+                    trustStoreConfig: {
+                        trustStore: {
+                            path: TRUSTSTORE_PATH,
+                            password: "ballerina"
+                        },
+                        certAlias: "ballerina"
+                    }
+                },
+                scopeKey: "scp"
+            },
+            scopes: ["write", "update"]
+        }
+    ]
+}
+service /jwtAuthSubscription on secureSubscriptionListener {
+    isolated resource function get greeting() returns string {
+        return "Hello World!";
+    }
+
+    isolated resource function subscribe messages() returns stream<string> {
+        return ["Hello", "World"].toStream();
+    }
+}
+
+isolated int contextInitCallCount = 0;
+
+isolated function getContextInitCallCount() returns int {
+    lock {
+        return contextInitCallCount;
+    }
+}
+
+// Basic auth secured service with a subscription and a custom context init function
+@graphql:ServiceConfig {
+    auth: [
+        {
+            fileUserStoreConfig: {},
+            scopes: ["write", "update"]
+        }
+    ],
+    contextInit: isolated function(http:RequestContext requestContext, http:Request request)
+    returns graphql:Context|error {
+        lock {
+            contextInitCallCount += 1;
+        }
+        return new;
+    }
+}
+service /basicAuthSubscriptionWithContextInit on secureSubscriptionListener {
+    isolated resource function get greeting() returns string {
+        return "Hello World!";
+    }
+
+    isolated resource function subscribe messages() returns stream<string> {
+        return ["Hello", "World"].toStream();
     }
 }
