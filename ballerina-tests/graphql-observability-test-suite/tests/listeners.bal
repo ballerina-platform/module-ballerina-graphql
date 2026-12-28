@@ -17,3 +17,4 @@
 import ballerina/graphql;
 
 listener graphql:Listener observabilityListener = new (9090);
+listener graphql:Listener observabilitySubscriptionListener = new (9091, httpVersion = "1.1");

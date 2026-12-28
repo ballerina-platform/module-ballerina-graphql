@@ -7,6 +7,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### Changed
+- [[#10043] Publish the `graphql_service_field_name` Metric Tag Only for Query Resource Methods, Mutation Remote Methods, and Resource-Method Cache Hits](https://github.com/ballerina-platform/ballerina-library/issues/10043)
+
 ### Fixed
 - [[#9913] Fix `Field.getSubfields()` and `Field.getSubfieldNames()` Returning Fields of Sibling Selections When a Fragment Is Present](https://github.com/ballerina-platform/ballerina-library/issues/9913)
 - [[#9935] Keep Enum Values in Declaration Order in the Generated Schema](https://github.com/ballerina-platform/ballerina-library/issues/9935)

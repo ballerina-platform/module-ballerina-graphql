@@ -4433,7 +4433,7 @@ The GraphQL operation name will be published under the `graphql_service_operatio
 
 ##### 10.8.1.3 Field Name
 
-Each field from the GraphQL operations will be published under the `graphql_service_field_name` tag, where the value will be the corresponding field name. This metric can be used to identify the fields that are being executed in the GraphQL service.
+Each GraphQL field resolved by a `get` resource method (including query root fields, nested service object fields across queries, mutations, and subscriptions, and resource-method cache hits) or a mutation remote method will be published under the `graphql_service_field_name` tag, where the value is the qualified field name in the `<ParentType>.<fieldName>` format (for example, `Query.parent` or `Parent.id`). Record fields, hierarchical resource path prefixes, non-resource cache hits, subscription root fields, and introspection fields are not published under this tag. This metric can be used to identify the resolver methods that are being executed in the GraphQL service.
 
 ##### 10.8.1.4 Errors
 

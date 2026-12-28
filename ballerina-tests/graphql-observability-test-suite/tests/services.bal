@@ -39,18 +39,30 @@ type CachedRecord record {|
 |};
 
 isolated service class Child {
+    private final int id;
+
+    isolated function init(int id = 1) {
+        self.id = id;
+    }
+
     isolated resource function get id() returns int {
-        return 1;
+        return self.id;
     }
 }
 
 isolated service class Parent {
+    private final int id;
+
+    isolated function init(int id = 1) {
+        self.id = id;
+    }
+
     isolated resource function get id() returns int {
-        return 1;
+        return self.id;
     }
 
     isolated resource function get child() returns Child {
-        return new;
+        return new (self.id);
     }
 }
 
@@ -164,5 +176,16 @@ service /observability_interceptor on observabilityListener {
 service /observability_failing_interceptor on observabilityListener {
     isolated resource function get interceptedFail() returns string {
         return "unreachable";
+    }
+}
+
+service /observability_subscription on observabilitySubscriptionListener {
+    isolated resource function get ping() returns string {
+        return "pong";
+    }
+
+    isolated resource function subscribe parents() returns stream<Parent, error?> {
+        Parent[] parents = [new (1), new (2), new (3)];
+        return parents.toStream();
     }
 }

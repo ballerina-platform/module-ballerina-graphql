@@ -14,6 +14,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
+import ballerina/graphql;
 import ballerina/graphql_test_common as common;
 import ballerina/observe;
 import ballerina/observe.mockextension;
@@ -23,6 +24,22 @@ const OBSERVABILITY_URL = "http://localhost:9090/observability";
 const CACHE_URL = "http://localhost:9090/observability_cache";
 const INTERCEPTOR_URL = "http://localhost:9090/observability_interceptor";
 const FAILING_INTERCEPTOR_URL = "http://localhost:9090/observability_failing_interceptor";
+const SUBSCRIPTION_URL = "http://localhost:9091/observability_subscription";
+
+type SubscriptionChildData record {|
+    int id;
+|};
+
+type SubscriptionParentData record {|
+    int id;
+    SubscriptionChildData child;
+|};
+
+type SubscriptionParentsResponse record {|
+    record {|
+        SubscriptionParentData parents;
+    |} data;
+|};
 
 function getNewSpans(string serviceName, int beforeCount) returns mockextension:Span[] {
     mockextension:Span[] allSpans = mockextension:getFinishedSpans(serviceName);
@@ -473,6 +490,58 @@ function assertConcurrentSpanTrees(mockextension:Span[] docSpans, mockextension:
     }
 }
 
+@test:Config {}
+function testSubscriptionTracing() returns error? {
+    int childBefore = mockextension:getFinishedSpans("child").length();
+    int idBefore = mockextension:getFinishedSpans("id").length();
+
+    graphql:Client graphqlClient = check new (SUBSCRIPTION_URL);
+    stream<SubscriptionParentsResponse, graphql:ClientError?> events =
+            check graphqlClient->subscribe("subscription { parents { id child { id } } }");
+    SubscriptionParentsResponse[] received = [];
+    check from SubscriptionParentsResponse response in events
+        do {
+            received.push(response);
+        };
+    check graphqlClient->close();
+
+    SubscriptionParentsResponse[] expected = [
+        {data: {parents: {id: 1, child: {id: 1}}}},
+        {data: {parents: {id: 2, child: {id: 2}}}},
+        {data: {parents: {id: 3, child: {id: 3}}}}
+    ];
+    test:assertEquals(received, expected);
+
+    int eventCount = expected.length();
+    mockextension:Span[] childSpans = getNewSpans("child", childBefore);
+    mockextension:Span[] idSpans = getNewSpans("id", idBefore);
+    test:assertEquals(childSpans.length(), eventCount);
+    test:assertEquals(idSpans.length(), eventCount * 2);
+
+    map<mockextension:Span> childBySpanId = {};
+    foreach mockextension:Span childSpan in childSpans {
+        childBySpanId[childSpan.spanId] = childSpan;
+    }
+
+    map<int> nestedIdCountByChildSpanId = {};
+    int parentLevelIdCount = 0;
+    foreach mockextension:Span idSpan in idSpans {
+        mockextension:Span? childSpan = childBySpanId[idSpan.parentId];
+        if childSpan is mockextension:Span {
+            test:assertEquals(idSpan.traceId, childSpan.traceId);
+            nestedIdCountByChildSpanId[idSpan.parentId] = (nestedIdCountByChildSpanId[idSpan.parentId] ?: 0) + 1;
+        } else {
+            parentLevelIdCount += 1;
+        }
+    }
+    test:assertEquals(parentLevelIdCount, eventCount);
+    foreach mockextension:Span childSpan in childSpans {
+        test:assertFalse(childBySpanId.hasKey(childSpan.parentId),
+                "Expected subscription child spans not to nest under previous event child spans");
+        test:assertEquals(nestedIdCountByChildSpanId[childSpan.spanId] ?: 0, 1);
+    }
+}
+
 @test:Config {
     dependsOn: [
         testParallelNestedIsolatedFieldsTracing,
@@ -482,7 +551,8 @@ function assertConcurrentSpanTrees(mockextension:Span[] docSpans, mockextension:
         testCacheMissAndHitTracing,
         testPrefetchTracing,
         testInterceptorTracing,
-        testValidationAndResolverErrorTracing
+        testValidationAndResolverErrorTracing,
+        testSubscriptionTracing
     ]
 }
 function testConcurrentRequestsAndMetrics() returns error? {
@@ -514,6 +584,7 @@ function testConcurrentRequestsAndMetrics() returns error? {
     mockextension:Metrics metrics = mockextension:getMetrics();
     assertCounterExistsWithTag(metrics, "requests_total", "graphql_service_operation_type", "query");
     assertCounterExistsWithTag(metrics, "requests_total", "graphql_service_operation_type", "mutation");
+    assertCounterExistsWithTag(metrics, "requests_total", "graphql_service_operation_type", "subscription");
     assertCounterExistsWithTag(metrics, "requests_total", "graphql_service_operation_name", "CreateOp");
     assertCounterExistsWithTag(metrics, "requests_total", "graphql_service_field_name", "Parent.id");
     assertCounterExistsWithTag(metrics, "requests_total", "graphql_service_field_name", "Parent.child");
@@ -521,6 +592,7 @@ function testConcurrentRequestsAndMetrics() returns error? {
     assertCounterExistsWithTag(metrics, "requests_total", "graphql_service_errors", "graphql_service_execution_error");
     assertNoCounterWithTag(metrics, "requests_total", "graphql_service_field_name", "RecordParent.label");
     assertNoCounterWithTag(metrics, "requests_total", "graphql_service_field_name", "Query.cachedHier");
+    assertNoCounterWithTag(metrics, "requests_total", "graphql_service_field_name", "Subscription.parents");
 
     boolean sawInProgressGauge = false;
     foreach mockextension:Gauge gauge in metrics.gauges {

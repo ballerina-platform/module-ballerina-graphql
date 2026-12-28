@@ -33,10 +33,15 @@ public class GraphqlObserverContext extends ObserverContext {
     private final ObserverContext previousContext;
     private static final String PROTOCOL = "graphql";
 
-    public GraphqlObserverContext(String operationName, String serviceName) {
-        this(operationName, serviceName, null);
-    }
-
+    /**
+     * Creates a GraphQL observer context and captures the context previously on the current strand frame.
+     *
+     * @param operationName   the GraphQL operation name
+     * @param serviceName     the GraphQL service or field name
+     * @param previousContext the observer context previously installed on the current frame, used to restore the frame
+     *                        when this context stops; unlike {@link #getParent()}, which skips finished or spanless
+     *                        ancestors to locate the active tracing parent, this may be unstarted or already finished
+     */
     public GraphqlObserverContext(String operationName, String serviceName, ObserverContext previousContext) {
         super();
         this.operationName = operationName;
@@ -45,6 +50,13 @@ public class GraphqlObserverContext extends ObserverContext {
         this.addTag(ObservabilityConstants.TAG_KEY_PROTOCOL, PROTOCOL);
     }
 
+    /**
+     * Returns the observer context previously installed on the current strand frame so it can be restored when this
+     * context stops. Unlike {@link #getParent()}, which points to the nearest active span-bearing ancestor for tracing,
+     * this may be an unstarted or finished context.
+     *
+     * @return the previous frame's observer context, or {@code null} if none was set
+     */
     public ObserverContext getPreviousContext() {
         return previousContext;
     }
