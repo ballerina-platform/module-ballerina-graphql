@@ -6,6 +6,7 @@ The tests for the Ballerina GraphQL module are organized into multiple test suit
 - **graphql-client-test-suite**: Covers test cases for the Ballerina GraphQL client.
 - **graphql-dataloader-test-suite**: Covers test cases related to the DataLoader implementation.
 - **graphql-interceptor-test-suite**: Covers test cases for interceptors.
+- **graphql-observability-test-suite**: Covers test cases for observability (tracing and metrics).
 - **graphql-security-test-suite**: Covers test cases for security.
 - **graphql-subgraph-test-suite**: Covers federation and subgraph-related implementation.
 - **graphql-subscription-test-suite**: Covers subscription-related functionality.

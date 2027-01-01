@@ -71,29 +71,40 @@ isolated function getResponseFromJsonPayload(Engine engine, Context context, htt
 
 isolated function getResponseFromQuery(Engine engine, string document, string? operationName, map<json>? variables,
         Context context, map<Upload|Upload[]> fileInfo = {}) returns http:Response {
-    TraceObserverContext traceObserverContext = {
-        context,
-        operationName: OPERATION_VALIDATION
-    };
-    addTracingInfomation(traceObserverContext);
+    handle? observerContext = ();
+    if tracingEnabled {
+        TraceObserverContext traceObserverContext = {
+            operationName: OPERATION_VALIDATION,
+            fileName: "listener_utils.bal",
+            startLine: 84,
+            startColumn: 5
+        };
+        observerContext = addTracingInformation(traceObserverContext);
+    }
     parser:OperationNode|OutputObject validationResult = engine.validate(document, operationName, variables);
     http:Response response;
     if validationResult is parser:OperationNode {
-        stopTracing(context);
+        stopTracing(observerContext);
         context.setFileInfo(fileInfo);
-        traceObserverContext = {
-            context,
-            operationType: validationResult.getKind(),
-            operationName: OPERATION_EXECUTION
-        };
-        addTracingInfomation(traceObserverContext);
+        observerContext = ();
+        if tracingEnabled {
+            TraceObserverContext traceObserverContext = {
+                operationType: validationResult.getKind(),
+                operationName: OPERATION_EXECUTION,
+                fileName: "listener_utils.bal",
+                startLine: 100,
+                startColumn: 9
+            };
+            observerContext = addTracingInformation(traceObserverContext);
+        }
         response = getResponseFromExecution(engine, validationResult, context);
-        stopTracing(context);
+        stopTracing(observerContext);
     } else {
         response = createResponse(validationResult.toJson(), http:STATUS_BAD_REQUEST);
-        stopTracing(context, error("Validation failed with error: " + validationResult.errors.toJsonString()));
+        if tracingEnabled {
+            stopTracing(observerContext, error("Validation failed with error: " + validationResult.errors.toJsonString()));
+        }
     }
-    stopTracing(context);
     return response;
 }
 
